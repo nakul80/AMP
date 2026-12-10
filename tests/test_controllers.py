@@ -145,6 +145,18 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'cannot be edited'):
             drawing.validate_revision_history(before)
 
+    def test_saving_after_a_revision_accepts_dates_sent_as_text(self):
+        import datetime
+        stored = Doc(revision_no='0', revision_date=datetime.date(2026, 12, 8), alteration='RELEASED FOR CONSTRUCTION',
+                     issued_on=datetime.datetime(2026, 12, 10, 10, 46, 13, 123456), drawing_file=None, snapshot='{}')
+        from_form = Doc(revision_no='0', revision_date='2026-12-08', alteration='RELEASED FOR CONSTRUCTION',
+                        issued_on='2026-12-10 10:46:13.123456', drawing_file=None, snapshot='{}')
+        before = self.drawing(status=GFC, revisions=[stored])
+        self.drawing(status='Under Revision', revisions=[from_form]).validate_revision_history(before)
+        issuing = self.drawing(revisions=[from_form, Doc(revision_no='1', revision_date='2026-12-11')])
+        issuing.flags.issuing_revision = True
+        issuing.validate_revision_history(before)
+
     def test_existing_line_keeps_its_identity(self):
         before = self.drawing(boq_items=[boq()])
         drawing = self.drawing(boq_items=[boq(item_code='PCC-M15')])

@@ -63,6 +63,11 @@ def signature(rows, fields):
     return [tuple(row.get(f) for f in fields) for row in rows or []]
 
 
+def text_signature(rows, fields):
+    """Compare by value: a saved form sends dates as text, the database returns date objects."""
+    return [tuple("" if value is None else str(value) for value in row) for row in signature(rows, fields)]
+
+
 class ProjectDrawing(Document):
     def autoname(self):
         self.name = drawing_name(self.drawing_no, self.sheet_no)
@@ -139,8 +144,8 @@ class ProjectDrawing(Document):
                     frappe.throw(_("{0} ({1}) has site progress or procurement recorded against it. Set its Working Qty to 0 instead of deleting the row.").format(row.item_code, _("BOQ") if table == "boq_items" else _("BOM")))
 
     def validate_revision_history(self, before):
-        old = signature(before.get("revisions") if before else [], REVISION_FIELDS)
-        new = signature(self.get("revisions"), REVISION_FIELDS)
+        old = text_signature(before.get("revisions") if before else [], REVISION_FIELDS)
+        new = text_signature(self.get("revisions"), REVISION_FIELDS)
         if new == old or (self.flags.issuing_revision and new[:len(old)] == old and len(new) == len(old) + 1):
             return
         frappe.throw(_("Revision history cannot be edited. Issue a new revision instead."))
