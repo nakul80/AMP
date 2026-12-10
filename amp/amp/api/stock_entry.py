@@ -23,8 +23,8 @@ def make_stock_entry_from_dpr(dpr):
             conversion_factor=stock_factor(row.item_code, row.uom),
             s_warehouse=dpr.source_warehouse, t_warehouse=se.to_warehouse,
             batch_no=row.batch_no, project=dpr.project,
-            custom_amp_drawing=row.drawing, custom_amp_revision=row.drawing_revision,
-            custom_amp_boq_line_id=row.boq_line_id))
+            custom_amp_drawing=row.drawing, custom_amp_revision_no=row.revision_no,
+            custom_amp_bom_line_id=row.bom_line_id))
     # Stock permissions apply to the submitting user; no silent permission escalation.
     se.insert()
     se.submit()

@@ -24,6 +24,7 @@ class SiteProgressEntry {
 	constructor(page) {
 		this.page = page;
 		this.tasks = [];
+		this.materials = [];
 		this.load_sequence = 0;
 		this.drawing_filter = null;
 		this.init_ui();
@@ -32,12 +33,10 @@ class SiteProgressEntry {
 	init_ui() {
 		let me = this;
 
-		// Primary Action: Submit
 		this.page.set_primary_action(__('Submit Progress'), function() {
 			me.submit_batch_progress();
 		}, 'octicon octicon-check');
 
-		// Secondary Action: Refresh
 		this.page.add_button(__('Load Open Tasks'), function() {
 			me.load_tasks();
 		});
@@ -47,8 +46,7 @@ class SiteProgressEntry {
 			frappe.set_route('query-report', 'Project Progress Summary');
 		});
 
-		// Build filter container
-		let filter_html = `
+		this.page.main.html(`
 			<div class="site-progress-container">
 				<div class="site-progress-filter-card">
 					<div class="row">
@@ -64,6 +62,7 @@ class SiteProgressEntry {
 					</div>
 				</div>
 
+				<h5 class="site-progress-heading">${__('Work Done (BOQ)')}</h5>
 				<div class="site-progress-table-card">
 					<div class="site-progress-table-wrapper" id="task-grid-container">
 						<div class="text-muted text-center p-5">
@@ -71,11 +70,14 @@ class SiteProgressEntry {
 						</div>
 					</div>
 				</div>
-			</div>
-		`;
 
-		this.page.main.html(filter_html);
-		this.page.main.find('.site-progress-table-card').prepend($('<p class="text-muted p-3">').text(__('Material Used is optional and independent of work executed. Stock posting requires a warehouse and Stock Entry permissions.')));
+				<h5 class="site-progress-heading">${__('Materials Used (BOM) – optional')}</h5>
+				<p class="text-muted small">${__('Record material actually used, independent of the work above. With a Site Warehouse selected, the quantities are issued from stock.')}</p>
+				<div class="site-progress-table-card">
+					<div class="site-progress-table-wrapper" id="material-grid-container"></div>
+				</div>
+			</div>
+		`);
 		this.setup_fields();
 	}
 
@@ -91,11 +93,14 @@ class SiteProgressEntry {
 				reqd: 1,
 				change: function() {
 					me.drawing_filter = null;
-						me.load_sequence++;
-						me.tasks = [];
-						me.render_grid();
-						me.main_area_field.set_input('');
+					me.load_sequence++;
+					me.tasks = [];
+					me.materials = [];
+					me.render_grid();
+					me.render_materials();
+					me.main_area_field.set_input('');
 					me.sub_area_field.set_input('');
+					me.set_default_warehouse();
 				}
 			},
 			parent: this.page.main.find('#filter-project'),
@@ -110,11 +115,7 @@ class SiteProgressEntry {
 				fieldname: 'main_area',
 				reqd: 1,
 				get_query: function() {
-					return {
-						filters: {
-							'project': me.project_field.get_value() || ''
-						}
-					};
+					return {filters: {'project': me.project_field.get_value() || ''}};
 				},
 				change: function() {
 					me.sub_area_field.set_input('');
@@ -134,11 +135,7 @@ class SiteProgressEntry {
 				label: __('Sub Area (Optional)'),
 				fieldname: 'sub_area',
 				get_query: function() {
-					return {
-						filters: {
-							'main_area': me.main_area_field.get_value() || ''
-						}
-					};
+					return {filters: {'main_area': me.main_area_field.get_value() || ''}};
 				},
 				change: function() {
 					if (me.project_field.get_value() && me.main_area_field.get_value()) {
@@ -166,10 +163,10 @@ class SiteProgressEntry {
 			df: {
 				fieldtype: 'Link',
 				options: 'Warehouse',
-				label: __('Site Warehouse (Stock Deduction)'),
+				label: __('Site Warehouse (Stock Issue)'),
 				fieldname: 'source_warehouse',
 				get_query: function() {
-					return { filters: { 'is_group': 0 } };
+					return {filters: {'is_group': 0}};
 				}
 			},
 			parent: this.page.main.find('#filter-warehouse'),
@@ -198,21 +195,39 @@ class SiteProgressEntry {
 		});
 	}
 
+	set_default_warehouse() {
+		const project = this.project_field.get_value();
+		if (!project) return;
+		frappe.db.get_value('Project', project, 'custom_amp_site_warehouse').then(r => {
+			const warehouse = (r.message || {}).custom_amp_site_warehouse;
+			if (warehouse && project === this.project_field.get_value()) this.warehouse_field.set_input(warehouse);
+		});
+	}
+
 	set_filters(params) {
-		if (params.project) this.project_field.set_input(params.project);
+		if (params.project) {
+			this.project_field.set_input(params.project);
+			this.set_default_warehouse();
+		}
 		if (params.main_area) this.main_area_field.set_input(params.main_area);
 		if (params.sub_area) this.sub_area_field.set_input(params.sub_area);
 		this.drawing_filter = params.drawing || null;
 		this.load_tasks();
 	}
 
+	filter_args() {
+		return {
+			project: this.project_field.get_value(),
+			main_area: this.main_area_field.get_value(),
+			sub_area: this.sub_area_field.get_value(),
+			drawing: this.drawing_filter
+		};
+	}
+
 	load_tasks() {
 		let me = this;
-		let project = this.project_field.get_value();
-		let main_area = this.main_area_field.get_value();
-		let sub_area = this.sub_area_field.get_value();
-
-		if (!project || !main_area) {
+		const args = this.filter_args();
+		if (!args.project || !args.main_area) {
 			frappe.msgprint(__('Please select both Project and Main Area.'));
 			return;
 		}
@@ -220,16 +235,25 @@ class SiteProgressEntry {
 		const sequence = ++this.load_sequence;
 		frappe.call({
 			method: 'amp.amp.api.progress.get_pending_drawing_items',
-			args: {
-				project: project,
-				main_area: main_area,
-				sub_area: sub_area,
-				drawing: this.drawing_filter
-			},
+			args: args,
 			callback: function(r) {
 				if (sequence !== me.load_sequence) return;
 				me.tasks = r.message || [];
 				me.render_grid();
+				me.load_materials(sequence, args);
+			}
+		});
+	}
+
+	load_materials(sequence, args) {
+		let me = this;
+		frappe.call({
+			method: 'amp.amp.api.progress.get_drawing_materials',
+			args: args,
+			callback: function(r) {
+				if (sequence !== me.load_sequence) return;
+				me.materials = r.message || [];
+				me.render_materials();
 			}
 		});
 	}
@@ -237,90 +261,78 @@ class SiteProgressEntry {
 	render_grid() {
 		let me = this;
 		let container = this.page.main.find('#task-grid-container');
+		const esc = frappe.utils.escape_html;
 
 		if (!this.tasks || this.tasks.length === 0) {
 			container.html(`
 				<div class="text-muted text-center p-5">
 					<i class="octicon octicon-info" style="font-size: 24px;"></i>
-					<div class="mt-2">${__('No pending drawing items found for this area. Make sure Drawings are created and marked GFC.')}</div>
+					<div class="mt-2">${__('No open BOQ work for this area. Drawings need an issued revision (GFC) with approved BOQ quantities.')}</div>
 				</div>
 			`);
 			return;
 		}
 
 		let rows_html = this.tasks.map((task, idx) => {
-			let pct = task.total_budget_qty > 0 ? ((task.executed_qty / task.total_budget_qty) * 100).toFixed(1) : 0;
+			let pct = task.approved_qty > 0 ? ((task.executed_qty / task.approved_qty) * 100).toFixed(1) : 0;
 			let disc_class = `discipline-${(task.discipline || 'Other').replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 
 			let work_entry = task.is_structural
 				? `<td class="text-center text-muted">—</td>
-					<td class="text-center"><input type="number" step="any" min="0" class="site-input-progress site-input-fabrication" data-idx="${idx}" placeholder="0.00" tabindex="${idx + 1}" /></td>
-					<td class="text-center"><input type="number" step="any" min="0" class="site-input-progress site-input-erection" data-idx="${idx}" placeholder="0.00" tabindex="${idx + 1}" /></td>`
-				: `<td class="text-center"><input type="number" step="any" min="0" class="site-input-progress site-input-qty" data-idx="${idx}" placeholder="0.00" tabindex="${idx + 1}" /></td>
+					<td class="text-center"><input type="number" step="any" min="0" class="site-input-progress site-input-fabrication" data-idx="${idx}" placeholder="0.00" /></td>
+					<td class="text-center"><input type="number" step="any" min="0" class="site-input-progress site-input-erection" data-idx="${idx}" placeholder="0.00" /></td>`
+				: `<td class="text-center"><input type="number" step="any" min="0" class="site-input-progress site-input-qty" data-idx="${idx}" placeholder="0.00" /></td>
 					<td class="text-center text-muted">—</td><td class="text-center text-muted">—</td>`;
 
 			return `
 				<tr data-idx="${idx}">
 					<td class="font-weight-bold">
-						<a href="/app/project-drawing/${encodeURIComponent(task.drawing)}" target="_blank">${frappe.utils.escape_html(task.drawing_no)}</a>
-						<span class="text-muted small">(${frappe.utils.escape_html(task.revision || 'Rev 0')})</span>
+						<a href="/app/project-drawing/${encodeURIComponent(task.drawing)}" target="_blank">${esc(task.drawing)}</a>
+						<span class="text-muted small">(${__('Rev')} ${esc(task.revision || '')})</span>
 					</td>
+					<td><span class="discipline-badge ${disc_class}">${esc(task.discipline || '')}</span></td>
 					<td>
-						<span class="discipline-badge ${disc_class}">${frappe.utils.escape_html(task.discipline || '')}</span>
+						<div class="font-weight-500">${esc(task.item_name || task.item_code)}</div>
+						<div class="text-muted small">${esc(task.description || '')}</div>
 					</td>
-					<td>
-						<div class="font-weight-500">${frappe.utils.escape_html(task.item_name || task.item_code)}</div>
-						<div class="text-muted small">${frappe.utils.escape_html(task.description || '')}</div>
-					</td>
-					<td><span class="badge badge-light">${frappe.utils.escape_html(task.uom)}</span></td>
-					<td class="text-right font-weight-500">${task.total_budget_qty.toFixed(2)}</td>
+					<td><span class="badge badge-light">${esc(task.uom)}</span></td>
+					<td class="text-right font-weight-500">${task.approved_qty.toFixed(2)}</td>
 					<td class="text-right text-muted">${task.executed_qty.toFixed(2)}</td>
 					${work_entry}
-					<td><input type="number" step="any" min="0" class="site-input-material" data-idx="${idx}" placeholder="Optional" ${task.is_stock_item ? "" : "disabled"} /></td>
-					<td class="text-nowrap" id="cell-progress-${idx}">
+					<td class="text-nowrap">
 						<div class="progress-bar-container">
 							<div class="progress-bar-fill" id="progress-fill-${idx}" style="width: ${Math.min(100, pct)}%"></div>
 						</div>
 						<span class="small font-weight-500" id="progress-text-${idx}">${pct}%</span>
 					</td>
-					<td>
-						<input type="text" class="site-input-text site-input-loc" data-idx="${idx}" placeholder="e.g. Grid A-C" />
-					</td>
-					<td>
-						<input type="text" class="site-input-text site-input-rem" data-idx="${idx}" placeholder="Remarks" />
-					</td>
+					<td><input type="text" class="site-input-text site-input-loc" data-idx="${idx}" placeholder="e.g. Grid A-C" /></td>
+					<td><input type="text" class="site-input-text site-input-rem" data-idx="${idx}" placeholder="Remarks" /></td>
 				</tr>
 			`;
 		}).join('');
 
-		let table_html = `
+		container.html(`
 			<table class="site-progress-table">
 				<thead>
 					<tr>
-						<th>Drawing No</th>
-						<th>Discipline</th>
-						<th>BOQ Item / Activity</th>
-						<th>UOM</th>
-						<th class="text-right">Budget Qty</th>
-						<th class="text-right">Prev Done</th>
-						<th class="text-center" style="background-color: #ecfdf5; color: #047857;">Today's Executed Qty</th>
-						<th class="text-center" style="background-color: #eff6ff; color: #1d4ed8;">Today Fabricated Qty</th>
-						<th class="text-center" style="background-color: #fef3c7; color: #92400e;">Today Erected Qty</th>
-						<th>Material Used (same UOM)</th>
-						<th>Cumulative Progress</th>
-						<th>Location / Grid</th>
-						<th>Remarks</th>
+						<th>${__('Drawing')}</th>
+						<th>${__('Discipline')}</th>
+						<th>${__('Work Item / Activity')}</th>
+						<th>${__('UOM')}</th>
+						<th class="text-right">${__('Approved Qty')}</th>
+						<th class="text-right">${__('Done to Date')}</th>
+						<th class="text-center" style="background-color: #ecfdf5; color: #047857;">${__("Today's Executed Qty")}</th>
+						<th class="text-center" style="background-color: #eff6ff; color: #1d4ed8;">${__('Today Fabricated Qty')}</th>
+						<th class="text-center" style="background-color: #fef3c7; color: #92400e;">${__('Today Erected Qty')}</th>
+						<th>${__('Cumulative Progress')}</th>
+						<th>${__('Location / Grid')}</th>
+						<th>${__('Remarks')}</th>
 					</tr>
 				</thead>
-				<tbody>
-					${rows_html}
-				</tbody>
+				<tbody>${rows_html}</tbody>
 			</table>
-		`;
+		`);
 
-		container.html(table_html);
-
-		// Event listeners for Excel-like rapid entry
 		container.find('.site-input-progress').on('input', function() {
 			let idx = parseInt($(this).data('idx'));
 			let task = me.tasks[idx];
@@ -330,80 +342,97 @@ class SiteProgressEntry {
 			let val = task.is_structural
 				? fabricated * flt(task.fabrication_progress_weight || 0) / 100 + erected * flt(task.erection_progress_weight || 0) / 100
 				: direct;
-
 			let cumulative = task.executed_qty + val;
-			let pct = task.total_budget_qty > 0 ? ((cumulative / task.total_budget_qty) * 100).toFixed(1) : 0;
-
+			let pct = task.approved_qty > 0 ? ((cumulative / task.approved_qty) * 100).toFixed(1) : 0;
 			$(`#progress-fill-${idx}`).css('width', `${Math.min(100, pct)}%`);
 			$(`#progress-text-${idx}`).text(`${pct}%`);
-			if (pct > 100) {
-				$(`#progress-fill-${idx}`).css('background-color', '#ef4444');
-			} else {
-				$(`#progress-fill-${idx}`).css('background-color', '#10b981');
-			}
+			$(`#progress-fill-${idx}`).css('background-color', pct > 100 ? '#ef4444' : '#10b981');
 		});
 
-		// Arrow key down / up navigation (Excel navigation)
-		container.find('.site-input-progress').on('keydown', function(e) {
-			let idx = parseInt($(this).data('idx'));
-			if (e.key === 'ArrowDown' || e.key === 'Enter') {
+		this.bind_keyboard(container, '.site-input-progress');
+	}
+
+	render_materials() {
+		let container = this.page.main.find('#material-grid-container');
+		const esc = frappe.utils.escape_html;
+		if (!this.materials || this.materials.length === 0) {
+			container.html(`<div class="text-muted text-center p-4">${__('No approved BOM materials for the loaded drawings.')}</div>`);
+			return;
+		}
+		const rows = this.materials.map((m, idx) => `
+			<tr>
+				<td><a href="/app/project-drawing/${encodeURIComponent(m.drawing)}" target="_blank">${esc(m.drawing)}</a></td>
+				<td><div class="font-weight-500">${esc(m.item_name || m.item_code)}</div><div class="text-muted small">${esc(m.item_code)}</div></td>
+				<td><span class="badge badge-light">${esc(m.uom)}</span></td>
+				<td class="text-right">${flt(m.budget_qty).toFixed(2)}</td>
+				<td class="text-right text-muted">${flt(m.received_qty).toFixed(2)}</td>
+				<td class="text-center"><input type="number" step="any" min="0" class="site-input-progress site-input-material" data-idx="${idx}" placeholder="0.00" /></td>
+				<td class="small text-muted">${m.is_stock_item ? '' : __('Non-stock: recorded only')}</td>
+			</tr>`).join('');
+		container.html(`
+			<table class="site-progress-table">
+				<thead><tr>
+					<th>${__('Drawing')}</th><th>${__('Material')}</th><th>${__('UOM')}</th>
+					<th class="text-right">${__('Budget')}</th><th class="text-right">${__('Received')}</th>
+					<th class="text-center">${__('Used Today')}</th><th></th>
+				</tr></thead>
+				<tbody>${rows}</tbody>
+			</table>`);
+		this.bind_keyboard(container, '.site-input-material');
+	}
+
+	bind_keyboard(container, selector) {
+		// Arrow up/down and Enter move between quantity inputs (spreadsheet-style entry).
+		container.find(selector).on('keydown', function(e) {
+			const inputs = container.find(selector);
+			const current = inputs.index(this);
+			let target = null;
+			if (e.key === 'ArrowDown' || e.key === 'Enter') target = inputs.eq(current + 1);
+			else if (e.key === 'ArrowUp' && current > 0) target = inputs.eq(current - 1);
+			if (target) {
 				e.preventDefault();
-				let inputs = container.find('.site-input-progress');
-				let current = inputs.index(this);
-				let next = inputs.eq(current + 1);
-				if (next.length) next.focus().select();
-			} else if (e.key === 'ArrowUp') {
-				e.preventDefault();
-				let inputs = container.find('.site-input-progress');
-				let current = inputs.index(this);
-				let prev = inputs.eq(current - 1);
-				if (prev.length) prev.focus().select();
+				if (target.length) target.focus().select();
 			}
 		});
 	}
 
 	submit_batch_progress() {
 		let me = this;
-		let project = this.project_field.get_value();
-		let main_area = this.main_area_field.get_value();
-		let sub_area = this.sub_area_field.get_value();
-		let posting_date = this.date_field.get_value();
-		let source_warehouse = this.warehouse_field.get_value();
-		let contractor = this.contractor_field.get_value();
-		let remarks = this.remarks_field.get_value();
-
-		if (!project || !main_area) {
+		const main = this.page.main;
+		const args = this.filter_args();
+		if (!args.project || !args.main_area) {
 			frappe.msgprint(__('Please select Project and Main Area.'));
 			return;
 		}
 
 		let items_to_log = [];
 		this.tasks.forEach((task, idx) => {
-			let qty = flt(me.page.main.find(`.site-input-qty[data-idx="${idx}"]`).val() || 0);
-			let fabricated = flt(me.page.main.find(`.site-input-fabrication[data-idx="${idx}"]`).val() || 0);
-			let erected = flt(me.page.main.find(`.site-input-erection[data-idx="${idx}"]`).val() || 0);
+			let qty = flt(main.find(`.site-input-qty[data-idx="${idx}"]`).val() || 0);
+			let fabricated = flt(main.find(`.site-input-fabrication[data-idx="${idx}"]`).val() || 0);
+			let erected = flt(main.find(`.site-input-erection[data-idx="${idx}"]`).val() || 0);
 			if (qty > 0 || fabricated > 0 || erected > 0) {
-				let task = me.tasks[idx];
-				let loc = me.page.main.find(`.site-input-loc[data-idx="${idx}"]`).val() || '';
-				let rem = me.page.main.find(`.site-input-rem[data-idx="${idx}"]`).val() || '';
-
 				items_to_log.push({
 					drawing: task.drawing,
-					discipline: task.discipline,
 					item_code: task.item_code,
 					boq_line_id: task.boq_line_id,
-					material_qty: flt(me.page.main.find(`.site-input-material[data-idx="${idx}"]`).val() || 0),
 					item_name: task.item_name,
 					description: task.description,
 					uom: task.uom,
-					budget_qty: task.total_budget_qty,
-					prev_qty: task.executed_qty,
 					today_qty: qty,
 					fabricated_qty: fabricated,
 					erected_qty: erected,
-					location_grid: loc,
-					remarks: rem
+					location_grid: main.find(`.site-input-loc[data-idx="${idx}"]`).val() || '',
+					remarks: main.find(`.site-input-rem[data-idx="${idx}"]`).val() || ''
 				});
+			}
+		});
+
+		let materials = [];
+		this.materials.forEach((m, idx) => {
+			const qty = flt(main.find(`.site-input-material[data-idx="${idx}"]`).val() || 0);
+			if (qty > 0) {
+				materials.push({drawing: m.drawing, bom_line_id: m.bom_line_id, item_code: m.item_code,
+					item_name: m.item_name, uom: m.uom, qty: qty});
 			}
 		});
 
@@ -412,23 +441,25 @@ class SiteProgressEntry {
 			return;
 		}
 
-		frappe.confirm(__('Submit progress for {0} items? Entered material usage is posted to stock only when a source warehouse is selected.', [items_to_log.length]), function() {
+		const source_warehouse = this.warehouse_field.get_value();
+		const stock_note = materials.length
+			? (source_warehouse ? __('{0} materials will be issued from {1}.', [materials.length, source_warehouse]) : __('{0} materials will be recorded without a stock issue.', [materials.length]))
+			: '';
+		frappe.confirm(__('Submit progress for {0} activities?', [items_to_log.length]) + ' ' + stock_note, function() {
 			frappe.call({
 				method: 'amp.amp.api.progress.submit_quick_progress',
 				args: {
-					payload: {
-						project: project,
-						main_area: main_area,
-						sub_area: sub_area,
-						posting_date: posting_date,
+					payload: Object.assign({}, args, {
+						posting_date: me.date_field.get_value(),
 						source_warehouse: source_warehouse,
-						contractor: contractor,
-						remarks: remarks,
-						items: items_to_log
-					}
+						contractor: me.contractor_field.get_value(),
+						remarks: me.remarks_field.get_value(),
+						items: items_to_log,
+						materials: materials
+					})
 				},
 				freeze: true,
-				freeze_message: __('Recording daily progress and updating stock ledger...'),
+				freeze_message: __('Recording daily progress...'),
 				callback: function(r) {
 					if (r.message && r.message.status === 'success') {
 						let msg = __('Daily Progress Report {0} created and submitted successfully.', [
@@ -448,8 +479,6 @@ class SiteProgressEntry {
 								action() { frappe.set_route('Form', 'Daily Progress Report', r.message.dpr_name); }
 							}
 						});
-
-						// Reload tasks to reflect updated execution numbers
 						me.load_tasks();
 					}
 				}

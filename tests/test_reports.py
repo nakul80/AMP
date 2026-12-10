@@ -56,6 +56,8 @@ class FakeFrappe(types.ModuleType):
                     return False
                 if op == '<=' and str(actual) > str(value):
                     return False
+                if op == 'is' and bool(actual) != (value == 'set'):
+                    return False
             elif actual != expected:
                 return False
         return True
@@ -94,13 +96,14 @@ class ReportTests(unittest.TestCase):
         self.frappe.tables = {
             'Project': [Row(name='P1', project_name='Plant'), Row(name='P2', project_name='No Areas', custom_amp_wip_warehouse='WIP')],
             'Project Drawing': [Row(name='D1', project='P1', main_area='A1', sub_area=None, status='Good For Construction (GFC)')],
-            'Drawing BOQ Item': [Row(name='B1', parent='D1', parenttype='Project Drawing', boq_line_id='L1', item_code='STEEL', item_name='Steel', uom='Kg', estimated_qty=100, total_budget_qty=110, progress_weight=1)],
-            'Item': [Row(name='STEEL', stock_uom='Kg')],
+            'Drawing BOQ Item': [Row(name='B1', parent='D1', parenttype='Project Drawing', boq_line_id='L1', item_code='ERECT', item_name='Erection', uom='Kg', qty=100, approved_qty=100, progress_weight=1)],
+            'Drawing BOM Item': [Row(name='M1', parent='D1', parenttype='Project Drawing', bom_line_id='L1', item_code='STEEL', item_name='Steel', uom='Kg', qty=100, approved_qty=100, wastage_percent=10, total_budget_qty=110)],
+            'Item': [Row(name='STEEL', stock_uom='Kg'), Row(name='ERECT', stock_uom='Kg')],
             'Daily Progress Report': [Row(name='DPR1', project='P1', main_area='A1', docstatus=1, posting_date='2026-09-01'),
                 Row(name='DPR2', project='P1', main_area='A1', docstatus=1, posting_date='2026-09-10'),
                 Row(name='DRAFT', project='P1', main_area='A1', docstatus=0, posting_date='2026-09-10'),
                 Row(name='CANCELLED', project='P1', main_area='A1', docstatus=2, posting_date='2026-09-10')],
-            'Daily Progress Item': [Row(name='PI'+str(i), parent=parent, parenttype='Daily Progress Report', drawing='D1', boq_line_id='L1', boq_item='STEEL', uom='Kg', today_executed_qty=qty)
+            'Daily Progress Item': [Row(name='PI'+str(i), parent=parent, parenttype='Daily Progress Report', drawing='D1', boq_line_id='L1', boq_item='ERECT', uom='Kg', today_executed_qty=qty)
                 for i,(parent,qty) in enumerate([('DPR1',20),('DPR2',30),('DRAFT',500),('CANCELLED',700)])],
         }
 
@@ -133,7 +136,18 @@ class ReportTests(unittest.TestCase):
         self.frappe.tables['Daily Progress Item'][0]['boq_line_id'] = None
         rows = self.progress.execute({})[1]
         self.assertEqual(rows[0]['percent_progress'], 30)
-        self.assertEqual(next(r for r in rows if r.get('allocation') == 'Unallocated legacy DPR')['executed_qty'], 20)
+        self.assertEqual(next(r for r in rows if r.get('allocation') == 'Unallocated DPR row')['executed_qty'], 20)
+
+    def test_uom_mismatch_is_flagged_not_fatal(self):
+        self.frappe.tables['Daily Progress Item'][0]['uom'] = 'MT'
+        rows = self.progress.execute({})[1]
+        self.assertEqual(next(r for r in rows if r.get('allocation') == 'UOM mismatch – reconcile')['executed_qty'], 20)
+        self.assertEqual(rows[0]['percent_progress'], 30)
+
+    def test_draft_drawing_is_not_reported(self):
+        self.frappe.tables['Project Drawing'][0]['status'] = 'Draft'
+        rows = self.progress.execute({'project': 'P1'})[1]
+        self.assertFalse(any(r.get('allocation') == 'Approved BOQ' for r in rows))
 
     def test_structural_report_separates_stages_and_uses_stage_weights(self):
         line=self.frappe.tables['Drawing BOQ Item'][0]
@@ -161,7 +175,7 @@ class ReportTests(unittest.TestCase):
         parent.update(extra.pop('parent_fields', {}))
         self.frappe.tables.setdefault(parenttype, []).append(parent)
         row = Row(name=name+'-item', parent=name, parenttype=parenttype, item_code='STEEL', project='P1',
-            custom_amp_drawing='D1', custom_amp_boq_line_id='L1', stock_qty=qty, transfer_qty=qty)
+            custom_amp_drawing='D1', custom_amp_bom_line_id='L1', stock_qty=qty, transfer_qty=qty)
         row.update(extra)
         self.frappe.tables.setdefault(childtype, []).append(row)
 
@@ -173,12 +187,20 @@ class ReportTests(unittest.TestCase):
         self.transaction('Purchase Receipt','Purchase Receipt Item','PR',60)
         self.transaction('Purchase Receipt','Purchase Receipt Item','RETURN',-5)
         self.transaction('Stock Entry','Stock Entry Detail','ISSUE',25)
-        self.frappe.tables['DPR Material Consumption']=[Row(name='M1',parent='DPR1',parenttype='Daily Progress Report',drawing='D1',boq_line_id='L1',item_code='STEEL',uom='Kg',qty_consumed=25)]
+        self.frappe.tables['DPR Material Consumption']=[Row(name='MC1',parent='DPR1',parenttype='Daily Progress Report',drawing='D1',bom_line_id='L1',item_code='STEEL',uom='Kg',qty_consumed=25)]
         row = self.material.execute({'show_transactions':1})[1][0]
+        self.assertEqual(row['allocation'], 'Approved BOM')
         self.assertEqual((row['requested_qty'], row['draft_requested_qty'], row['ordered_qty'], row['received_qty']), (80,10,70,55))
         self.assertEqual((row['consumed_qty'], row['reported_qty']), (25,25))
         self.assertEqual((row['pending_request'], row['pending_order'], row['pending_receipt']), (20,10,15))
         self.assertEqual(row['budget_variance'], -85)
+
+    def test_material_status_ignores_transactions_of_other_drawings_and_dates(self):
+        self.transaction('Material Request','Material Request Item','MR',80)
+        self.transaction('Material Request','Material Request Item','OTHER',500,custom_amp_drawing='D9')
+        self.transaction('Material Request','Material Request Item','LATE',7,parent_fields={'transaction_date':'2026-12-01'})
+        row = self.material.execute({'to_date': '2026-09-18'})[1][0]
+        self.assertEqual(row['requested_qty'], 80)
 
     def test_wip_transfers_are_not_consumption(self):
         self.frappe.tables['Project'][0]['custom_amp_wip_warehouse']='WIP'
@@ -194,6 +216,6 @@ class ReportTests(unittest.TestCase):
             self.material.execute({})
 
     def test_unallocated_project_transactions_are_visible(self):
-        self.transaction('Material Request','Material Request Item','OLD-MR',15,custom_amp_drawing=None,custom_amp_boq_line_id=None)
+        self.transaction('Material Request','Material Request Item','OLD-MR',15,custom_amp_drawing=None,custom_amp_bom_line_id=None)
         rows=self.material.execute({})[1]
         self.assertEqual(next(r for r in rows if r['allocation']=='Unallocated')['requested_qty'],15)

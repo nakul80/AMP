@@ -67,11 +67,37 @@ test('quick entry ignores stale responses after changing area', () => {
     let area = 'A1';
     Object.assign(entry, {project_field: {get_value: () => 'P1'},
         main_area_field: {get_value: () => area}, sub_area_field: {get_value: () => ''},
-        drawing_filter: null, load_sequence: 0, render_grid: () => {}});
+        drawing_filter: null, load_sequence: 0, render_grid: () => {},
+        load_materials: (sequence, args) => calls.push({materials: args.main_area, sequence})});
     entry.load_tasks();
     area = 'A2';
     entry.load_tasks();
     calls[1].callback({message: ['A2 result']});
     calls[0].callback({message: ['A1 stale result']});
     assert.equal(entry.tasks[0], 'A2 result');
+    // Materials load only for the current area, after its tasks.
+    assert.deepEqual(calls.filter(c => c.materials).map(c => c.materials), ['A2']);
+});
+
+test('GFC drawing locks BOQ and BOM grids and offers Start Revision', () => {
+    const registrations = {};
+    const ctx = context({ui: {form: {on: (doctype, events) => registrations[doctype] = events}}});
+    read(ctx, 'amp/amp/doctype/project_drawing/project_drawing.js');
+    const properties = {};
+    const buttons = [];
+    const frm = {doc: {status: 'Good For Construction (GFC)', current_revision: '0', revisions: [{revision_no: '0'}],
+            boq_items: [{}], bom_items: [{}]},
+        is_new: () => false, set_intro: () => {},
+        set_df_property: (field, property, value) => properties[field] = value,
+        add_custom_button: name => buttons.push(name)};
+    registrations['Project Drawing'].refresh(frm);
+    assert.deepEqual(properties, {boq_items: 1, bom_items: 1});
+    assert.ok(buttons.includes('Start Revision'));
+    assert.ok(!buttons.includes('Issue Revision'));
+    assert.ok(buttons.includes('Create Material Request') && buttons.includes('Log Daily Progress'));
+    frm.doc.status = 'Under Revision';
+    buttons.length = 0;
+    registrations['Project Drawing'].refresh(frm);
+    assert.deepEqual(properties, {boq_items: 0, bom_items: 0});
+    assert.ok(buttons.includes('Issue Revision') && buttons.includes('Discard Changes'));
 });

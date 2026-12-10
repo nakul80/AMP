@@ -2,6 +2,4 @@
 
 [post_model_sync]
 amp.amp.patches.v0_0_1.sync_workspace
-amp.amp.patches.v0_0_2.reporting_and_references
-amp.amp.patches.v0_0_3.structural_progress
-amp.amp.patches.v0_0_4.backfill_dpr_discipline
+amp.amp.patches.v0_1_0.drawing_boq_bom_revisions

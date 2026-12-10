@@ -1,0 +1,111 @@
+{
+ "actions": [],
+ "creation": "2026-12-10 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "revision_no",
+  "revision_date",
+  "alteration",
+  "drawing_file",
+  "column_break_1",
+  "designed_by",
+  "drawn_by",
+  "checked_by",
+  "approved_by",
+  "issued_by",
+  "issued_on",
+  "snapshot"
+ ],
+ "fields": [
+  {
+   "fieldname": "revision_no",
+   "fieldtype": "Data",
+   "label": "Rev No",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "revision_date",
+   "fieldtype": "Date",
+   "label": "Date",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "alteration",
+   "fieldtype": "Data",
+   "label": "Alteration",
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "drawing_file",
+   "fieldtype": "Attach",
+   "label": "Drawing PDF",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "designed_by",
+   "fieldtype": "Data",
+   "label": "Designed By"
+  },
+  {
+   "fieldname": "drawn_by",
+   "fieldtype": "Data",
+   "label": "Drawn By"
+  },
+  {
+   "fieldname": "checked_by",
+   "fieldtype": "Data",
+   "label": "Checked By"
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Data",
+   "label": "Approved By",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "issued_by",
+   "fieldtype": "Link",
+   "label": "Issued in AMP By",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "issued_on",
+   "fieldtype": "Datetime",
+   "label": "Issued in AMP On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "snapshot",
+   "fieldtype": "Long Text",
+   "label": "Quantity Snapshot",
+   "hidden": 1,
+   "read_only": 1
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "AMP",
+ "name": "Drawing Revision Log",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

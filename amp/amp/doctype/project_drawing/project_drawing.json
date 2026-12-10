@@ -1,207 +1,387 @@
 {
-  "actions": [],
-  "autoname": "field:drawing_no",
-  "creation": "2026-09-12 18:40:00.000000",
-  "doctype": "DocType",
-  "editable_grid": 1,
-  "engine": "InnoDB",
-  "field_order": [
-    "drawing_no",
-    "drawing_title",
-    "project",
-    "discipline",
-    "column_break_1",
-    "main_area",
-    "sub_area",
-    "current_revision",
-    "status",
-    "section_file",
-    "drawing_file",
-    "designer_consultant",
-    "column_break_2",
-    "release_date",
-    "percent_progress",
-    "section_boq",
-    "boq_items"
-  ],
-  "fields": [
-    {
-      "fieldname": "drawing_no",
-      "fieldtype": "Data",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Drawing No",
-      "reqd": 1,
-      "unique": 1
-    },
-    {
-      "fieldname": "drawing_title",
-      "fieldtype": "Data",
-      "in_list_view": 1,
-      "label": "Drawing Title",
-      "reqd": 1
-    },
-    {
-      "fieldname": "project",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Project",
-      "options": "Project",
-      "reqd": 1
-    },
-    {
-      "fieldname": "discipline",
-      "fieldtype": "Select",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Discipline",
-      "options": "Excavation\nCivil\nStructural\nPiping\nDucting\nRailings & Secondary Structural\nOther",
-      "reqd": 1
-    },
-    {
-      "fieldname": "column_break_1",
-      "fieldtype": "Column Break"
-    },
-    {
-      "fieldname": "main_area",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Main Area",
-      "options": "Project Main Area",
-      "reqd": 1
-    },
-    {
-      "fieldname": "sub_area",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Sub Area",
-      "options": "Project Sub Area"
-    },
-    {
-      "default": "Rev 0",
-      "fieldname": "current_revision",
-      "fieldtype": "Data",
-      "in_list_view": 1,
-      "label": "Current Revision",
-      "read_only": 1
-    },
-    {
-      "default": "Draft",
-      "fieldname": "status",
-      "fieldtype": "Select",
-      "in_list_view": 1,
-      "in_standard_filter": 1,
-      "label": "Status",
-      "options": "Draft\nIssued For Review\nGood For Construction (GFC)\nSuperseded\nAs-Built",
-      "reqd": 1
-    },
-    {
-      "fieldname": "section_file",
-      "fieldtype": "Section Break",
-      "label": "File & Consultant Details"
-    },
-    {
-      "fieldname": "drawing_file",
-      "fieldtype": "Attach",
-      "label": "Latest Drawing File (PDF/CAD)"
-    },
-    {
-      "fieldname": "designer_consultant",
-      "fieldtype": "Data",
-      "label": "Designer / Consultant"
-    },
-    {
-      "fieldname": "column_break_2",
-      "fieldtype": "Column Break"
-    },
-    {
-      "fieldname": "release_date",
-      "fieldtype": "Date",
-      "label": "Release Date"
-    },
-    {
-      "default": "0",
-      "fieldname": "percent_progress",
-      "fieldtype": "Percent",
-      "label": "% Executed Progress",
-      "precision": "2",
-      "read_only": 1
-    },
-    {
-      "fieldname": "section_boq",
-      "fieldtype": "Section Break",
-      "label": "Active Bill of Quantities (BOM / BOQ)"
-    },
-    {
-      "fieldname": "boq_items",
-      "fieldtype": "Table",
-      "label": "BOQ Items",
-      "options": "Drawing BOQ Item"
-    }
-  ],
-  "links": [
-    {
-      "group": "Revisions",
-      "link_doctype": "Drawing Revision",
-      "link_fieldname": "drawing"
-    },
-    {
-      "group": "Site Progress",
-      "link_doctype": "Daily Progress Item",
-      "link_fieldname": "drawing"
-    }
-  ],
-  "modified": "2026-09-12 18:40:00.000000",
-  "modified_by": "Administrator",
-  "module": "AMP",
-  "name": "Project Drawing",
-  "naming_rule": "By fieldname",
-  "owner": "Administrator",
-  "permissions": [
-    {
-      "create": 1,
-      "delete": 1,
-      "email": 1,
-      "export": 1,
-      "print": 1,
-      "read": 1,
-      "report": 1,
-      "role": "System Manager",
-      "share": 1,
-      "write": 1
-    },
-    {
-      "create": 1,
-      "delete": 0,
-      "email": 1,
-      "export": 1,
-      "print": 1,
-      "read": 1,
-      "report": 1,
-      "role": "Projects Manager",
-      "share": 1,
-      "write": 1
-    },
-    {
-      "create": 0,
-      "delete": 0,
-      "email": 1,
-      "export": 1,
-      "print": 1,
-      "read": 1,
-      "report": 1,
-      "role": "Projects User",
-      "share": 0,
-      "write": 0
-    }
-  ],
-  "quick_entry": 1,
-  "sort_field": "creation",
-  "sort_order": "DESC",
-  "states": [],
-  "title_field": "drawing_title",
-  "track_changes": 1
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "",
+ "creation": "2026-09-12 18:40:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "drawing_no",
+  "sheet_no",
+  "drawing_title",
+  "project",
+  "discipline",
+  "column_break_1",
+  "main_area",
+  "sub_area",
+  "status",
+  "percent_progress",
+  "section_title_block",
+  "client",
+  "consultant",
+  "sheet_size",
+  "scale",
+  "column_break_2",
+  "concrete_grade",
+  "steel_grade",
+  "general_notes",
+  "section_current_revision",
+  "current_revision",
+  "revision_date",
+  "revision_alteration",
+  "drawing_file",
+  "column_break_3",
+  "designed_by",
+  "drawn_by",
+  "checked_by",
+  "approved_by",
+  "section_boq",
+  "boq_items",
+  "section_bom",
+  "bom_items",
+  "section_references",
+  "referenced_drawings",
+  "section_revisions",
+  "revisions"
+ ],
+ "fields": [
+  {
+   "fieldname": "drawing_no",
+   "fieldtype": "Data",
+   "label": "Drawing No",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Base number as printed in the title block, e.g. 2609-704",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "sheet_no",
+   "fieldtype": "Data",
+   "label": "Sheet No",
+   "description": "e.g. 24. The record is named 2609-704-sh24.",
+   "set_only_once": 1
+  },
+  {
+   "fieldname": "drawing_title",
+   "fieldtype": "Data",
+   "label": "Drawing Title",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Last title line, e.g. R.C. Details of Stairs"
+  },
+  {
+   "fieldname": "project",
+   "fieldtype": "Link",
+   "label": "Project",
+   "options": "Project",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "discipline",
+   "fieldtype": "Select",
+   "label": "Discipline",
+   "options": "Civil\nStructural\nExcavation\nPiping\nDucting\nRailings & Secondary Structural\nElectrical\nInstrumentation\nOther",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "main_area",
+   "fieldtype": "Link",
+   "label": "Main Area",
+   "options": "Project Main Area",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "sub_area",
+   "fieldtype": "Link",
+   "label": "Sub Area",
+   "options": "Project Sub Area"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Draft\nIssued For Review\nGood For Construction (GFC)\nUnder Revision\nAs-Built\nSuperseded",
+   "default": "Draft",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "GFC is set by Issue Revision. Under Revision keeps site work and procurement on the approved quantities."
+  },
+  {
+   "fieldname": "percent_progress",
+   "fieldtype": "Percent",
+   "label": "Physical Progress",
+   "precision": "2",
+   "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_title_block",
+   "fieldtype": "Section Break",
+   "label": "Title Block",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "client",
+   "fieldtype": "Link",
+   "label": "Client",
+   "options": "Customer",
+   "fetch_from": "project.customer",
+   "read_only": 1
+  },
+  {
+   "fieldname": "consultant",
+   "fieldtype": "Link",
+   "label": "Consultant / Designer",
+   "options": "Supplier"
+  },
+  {
+   "fieldname": "sheet_size",
+   "fieldtype": "Select",
+   "label": "Sheet Size",
+   "options": "\nA0\nA1\nA2\nA3\nA4"
+  },
+  {
+   "fieldname": "scale",
+   "fieldtype": "Data",
+   "label": "Scale",
+   "description": "e.g. 1:50"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "concrete_grade",
+   "fieldtype": "Data",
+   "label": "Concrete Grade",
+   "description": "e.g. M30"
+  },
+  {
+   "fieldname": "steel_grade",
+   "fieldtype": "Data",
+   "label": "Steel Grade",
+   "description": "e.g. Fe500"
+  },
+  {
+   "fieldname": "general_notes",
+   "fieldtype": "Small Text",
+   "label": "General Notes"
+  },
+  {
+   "fieldname": "section_current_revision",
+   "fieldtype": "Section Break",
+   "label": "Current Revision"
+  },
+  {
+   "fieldname": "current_revision",
+   "fieldtype": "Data",
+   "label": "Revision",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision_date",
+   "fieldtype": "Date",
+   "label": "Revision Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision_alteration",
+   "fieldtype": "Data",
+   "label": "Alteration",
+   "read_only": 1
+  },
+  {
+   "fieldname": "drawing_file",
+   "fieldtype": "Attach",
+   "label": "Drawing PDF"
+  },
+  {
+   "fieldname": "column_break_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "designed_by",
+   "fieldtype": "Data",
+   "label": "Designed By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "drawn_by",
+   "fieldtype": "Data",
+   "label": "Drawn By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checked_by",
+   "fieldtype": "Data",
+   "label": "Checked By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "approved_by",
+   "fieldtype": "Data",
+   "label": "Approved By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_boq",
+   "fieldtype": "Section Break",
+   "label": "BOQ – Work to be Done",
+   "description": "Activities measured for site progress. Use non-stock (service) Items."
+  },
+  {
+   "fieldname": "boq_items",
+   "fieldtype": "Table",
+   "label": "BOQ Items",
+   "options": "Drawing BOQ Item"
+  },
+  {
+   "fieldname": "section_bom",
+   "fieldtype": "Section Break",
+   "label": "BOM – Materials",
+   "description": "Materials to procure and issue. Use stock Items."
+  },
+  {
+   "fieldname": "bom_items",
+   "fieldtype": "Table",
+   "label": "BOM Items",
+   "options": "Drawing BOM Item"
+  },
+  {
+   "fieldname": "section_references",
+   "fieldtype": "Section Break",
+   "label": "Referenced Drawings",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "referenced_drawings",
+   "fieldtype": "Table",
+   "label": "Referenced Drawings",
+   "options": "Drawing Reference"
+  },
+  {
+   "fieldname": "section_revisions",
+   "fieldtype": "Section Break",
+   "label": "Revision History"
+  },
+  {
+   "fieldname": "revisions",
+   "fieldtype": "Table",
+   "label": "Revisions",
+   "options": "Drawing Revision Log",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "AMP",
+ "name": "Project Drawing",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Projects Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "Projects User",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 0
+  },
+  {
+   "role": "Purchase User",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 0
+  },
+  {
+   "role": "Purchase Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 0
+  },
+  {
+   "role": "Stock User",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 0
+  },
+  {
+   "role": "Stock Manager",
+   "read": 1,
+   "write": 0,
+   "create": 0,
+   "delete": 0,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 0
+  }
+ ],
+ "search_fields": "drawing_title,project,current_revision",
+ "show_title_field_in_link": 0,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
 }

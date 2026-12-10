@@ -1,7 +1,7 @@
-"""Propagate row-level drawing references and reconcile ERPNext transactions."""
+"""Propagate row-level drawing BOM references and reconcile ERPNext transactions."""
 import frappe
 from frappe import _
-from amp.amp.boq import GFC, lock_drawing, resolve_line, stock_factor
+from amp.amp.boq import WORKING_STATUSES, bom_line, lock_drawing, stock_factor
 from amp.amp.quantities import number
 
 TRANSACTIONS = (
@@ -10,7 +10,8 @@ TRANSACTIONS = (
     ("Purchase Receipt", "Purchase Receipt Item", "posting_date"),
     ("Stock Entry", "Stock Entry Detail", "posting_date"),
 )
-REFERENCES = ("custom_amp_drawing", "custom_amp_revision", "custom_amp_boq_line_id")
+REFERENCES = ("custom_amp_drawing", "custom_amp_revision_no", "custom_amp_bom_line_id")
+MEASURES = {"Material Request": "requested_qty", "Purchase Order": "ordered_qty", "Purchase Receipt": "received_qty"}
 
 
 def stock_qty(row):
@@ -22,6 +23,7 @@ def stock_qty(row):
 
 
 def material_totals(drawing, exclude_request=None):
+    """Stock-UOM quantities per BOM line: draft and submitted requests, orders, receipts."""
     totals = {}
     for parenttype, childtype, _date in TRANSACTIONS[:3]:
         extra = " and p.material_request_type='Purchase'" if parenttype == "Material Request" else ""
@@ -33,64 +35,67 @@ def material_totals(drawing, exclude_request=None):
         for row in rows:
             if parenttype == "Material Request" and row.parent == exclude_request:
                 continue
-            if not row.custom_amp_boq_line_id:
+            if not row.custom_amp_bom_line_id:
                 continue
-            field = {"Material Request": "requested_qty", "Purchase Order": "ordered_qty", "Purchase Receipt": "received_qty"}[parenttype]
+            field = MEASURES[parenttype]
             if row.parent_status == 0:
                 if parenttype != "Material Request":
                     continue
                 field = "draft_requested_qty"
-            bucket = totals.setdefault(row.custom_amp_boq_line_id, {})
+            bucket = totals.setdefault(row.custom_amp_bom_line_id, {})
             bucket[field] = bucket.get(field, 0) + stock_qty(row)
     return totals
 
 
+def upstream_reference(doc, row):
+    if doc.doctype == "Purchase Order" and row.get("material_request_item"):
+        source = frappe.db.get_value("Material Request Item", row.material_request_item, [*REFERENCES, "parent"], as_dict=True)
+        if source and row.material_request != source.parent:
+            frappe.throw(_("Row {0}: Material Request row does not belong to the selected request.").format(row.idx))
+        return source
+    if doc.doctype == "Purchase Receipt" and row.get("purchase_order_item"):
+        source = frappe.db.get_value("Purchase Order Item", row.purchase_order_item, [*REFERENCES, "parent"], as_dict=True)
+        if source and row.purchase_order != source.parent:
+            frappe.throw(_("Row {0}: Purchase Order row does not belong to the selected order.").format(row.idx))
+        return source
+    return None
+
+
 def validate_transaction(doc, method=None):
     for row in doc.get("items") or []:
-        source = None
-        if doc.doctype == "Purchase Order" and row.get("material_request_item"):
-            source = frappe.db.get_value("Material Request Item", row.material_request_item, [*REFERENCES, "parent"], as_dict=True)
-            if source and row.material_request != source.parent:
-                frappe.throw(_("Material Request row does not belong to the selected request."))
-        elif doc.doctype == "Purchase Receipt" and row.get("purchase_order_item"):
-            source = frappe.db.get_value("Purchase Order Item", row.purchase_order_item, [*REFERENCES, "parent"], as_dict=True)
-            if source and row.purchase_order != source.parent:
-                frappe.throw(_("Purchase Order row does not belong to the selected order."))
+        source = upstream_reference(doc, row)
         if source:
             for field in REFERENCES:
                 row.set(field, source.get(field))
         if not row.get("custom_amp_drawing"):
-            if row.get("custom_amp_boq_line_id") or row.get("custom_amp_revision"):
-                frappe.throw(_("A drawing is required for an AMP BOQ reference."))
+            if row.get("custom_amp_bom_line_id") or row.get("custom_amp_revision_no"):
+                frappe.throw(_("Row {0}: a drawing is required for an AMP BOM reference.").format(row.idx))
             continue
         drawing = frappe.get_doc("Project Drawing", row.custom_amp_drawing)
-        drawing.check_permission("read")
+        if not source:
+            # References copied from an upstream document need no drawing access by buyers/storekeepers.
+            drawing.check_permission("read")
         project = row.get("project") or doc.get("project")
         if project and project != drawing.project:
-            frappe.throw(_("Transaction Project must match the drawing Project."))
+            frappe.throw(_("Row {0}: transaction Project must match the drawing Project.").format(row.idx))
         row.project = drawing.project
         company = frappe.db.get_value("Project", drawing.project, "company")
         if company and doc.company != company:
             frappe.throw(_("Transaction Company must match the drawing Project Company."))
-        # Downstream transactions may legitimately reference a superseded revision.
-        if doc.doctype == "Material Request" and not row.get("custom_amp_revision"):
-            row.custom_amp_revision = frappe.db.get_value("Drawing Revision", {"drawing": drawing.name, "revision_status": "Approved - GFC"}, "name")
-            if not row.custom_amp_revision:
-                frappe.throw(_("Approve a revision before requesting materials."))
-        revision = row.get("custom_amp_revision")
-        if revision:
-            rev = frappe.get_doc("Drawing Revision", revision)
-            rev.check_permission("read")
-            if rev.drawing != drawing.name:
-                frappe.throw(_("Revision does not belong to the selected drawing."))
-            if doc.doctype != "Material Request":
-                drawing.boq_items = rev.items
-        line = resolve_line(drawing, row.get("custom_amp_boq_line_id"), row.item_code)
-        row.custom_amp_boq_line_id = line.boq_line_id
-        if doc.doctype == "Material Request" and (drawing.status != GFC or doc.material_request_type != "Purchase"):
-            frappe.throw(_("AMP material requests require a GFC drawing and Purchase purpose."))
-        if doc.doctype == "Material Request" and revision and rev.revision_status != "Approved - GFC":
-            frappe.throw(_("Material requests must use the active approved revision."))
+        line = bom_line(drawing, row.get("custom_amp_bom_line_id"), row.item_code)
+        if not line and doc.doctype == "Stock Entry" and not row.get("custom_amp_bom_line_id"):
+            # A material outside the drawing BOM (e.g. binding wire) stays allocated to the drawing only.
+            row.custom_amp_revision_no = row.get("custom_amp_revision_no") or drawing.current_revision
+            continue
+        if not line:
+            frappe.throw(_("Row {0}: {1} is not an unambiguous BOM line of drawing {2}.").format(row.idx, row.item_code, drawing.name))
+        row.custom_amp_bom_line_id = line.bom_line_id
+        if doc.doctype == "Material Request":
+            if drawing.status not in WORKING_STATUSES or doc.material_request_type != "Purchase":
+                frappe.throw(_("AMP material requests need a GFC (or Under Revision) drawing and the Purchase purpose."))
+            row.custom_amp_revision_no = drawing.current_revision
+        elif not row.get("custom_amp_revision_no"):
+            row.custom_amp_revision_no = drawing.current_revision
     if doc.doctype == "Material Request":
         validate_request_budget(doc)
 
@@ -105,13 +110,14 @@ def validate_request_budget(doc):
         for row in doc.items:
             if row.get("custom_amp_drawing") == name:
                 qty = number(row.qty) * stock_factor(row.item_code, row.uom)
-                requested[row.custom_amp_boq_line_id] = requested.get(row.custom_amp_boq_line_id, 0) + qty
+                requested[row.custom_amp_bom_line_id] = requested.get(row.custom_amp_bom_line_id, 0) + qty
         for line_id, qty in requested.items():
-            line = resolve_line(drawing, line_id)
+            line = bom_line(drawing, line_id)
             used = existing.get(line_id, {})
-            available = number(line.total_budget_qty) * stock_factor(line.item_code, line.uom) - used.get("requested_qty", 0) - used.get("draft_requested_qty", 0)
+            budget = number(line.approved_qty) * (1 + number(line.wastage_percent) / 100)
+            available = budget * stock_factor(line.item_code, line.uom) - used.get("requested_qty", 0) - used.get("draft_requested_qty", 0)
             if qty > available + 0.000001:
-                frappe.throw(_("Material request exceeds the remaining BOQ budget for {0}. Draft requests also reserve quantities.").format(line.item_code))
+                frappe.throw(_("Material request exceeds the remaining approved BOM budget for {0} on drawing {1}. Draft requests also reserve quantities.").format(line.item_code, name))
 
 
 def transaction_changed(doc, method=None):

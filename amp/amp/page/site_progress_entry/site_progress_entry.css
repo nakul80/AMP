@@ -106,3 +106,8 @@
 .discipline-Excavation { background-color: #fce7f3; color: #be185d; }
 .discipline-Piping { background-color: #dcfce7; color: #15803d; }
 .discipline-Ducting { background-color: #ede9fe; color: #6d28d9; }
+
+.site-progress-heading {
+    margin: 20px 0 8px;
+    font-weight: 600;
+}

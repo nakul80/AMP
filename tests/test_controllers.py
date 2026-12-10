@@ -1,10 +1,13 @@
 """Controller regression tests with explicit document/database mocks."""
 import importlib
+import json
 import sys
 import types
 import unittest
 from unittest.mock import Mock, patch
 from test_reports import FakeFrappe, Row
+
+GFC = 'Good For Construction (GFC)'
 
 
 class Doc:
@@ -21,6 +24,9 @@ class Doc:
     def set(self, key, value):
         setattr(self, key, value)
 
+    def update(self, values):
+        self.__dict__.update(values)
+
     def check_permission(self, permission):
         pass
 
@@ -34,138 +40,286 @@ class Doc:
         return rows[-1]
 
 
+def boq(line_id='L1', **values):
+    return Doc(**dict(boq_line_id=line_id, item_code='RCC-M30', uom='Cum', discipline='Civil', qty=12.5,
+                      approved_qty=12.5, progress_weight=1, fabrication_progress_weight=0, erection_progress_weight=0) | values)
+
+
+def bom(line_id='M1', **values):
+    return Doc(**dict(bom_line_id=line_id, item_code='TMT-16', uom='Kg', qty=610, approved_qty=610,
+                      wastage_percent=0) | values)
+
+
 class ControllerTests(unittest.TestCase):
     def setUp(self):
-        self.frappe=FakeFrappe()
-        self.frappe.whitelist=lambda: lambda function: function
-        document=types.ModuleType('frappe.model.document')
-        document.Document=Doc
-        utils=types.ModuleType('frappe.utils')
-        utils.nowdate=lambda:'2026-09-18'
-        utils.add_days=lambda date,days:'2026-09-25'
-        self.frappe.utils=utils
-        self.frappe.defaults=Row(get_user_default=lambda key:'Company')
-        self.modules=patch.dict(sys.modules, {'frappe':self.frappe,'frappe.model':types.ModuleType('frappe.model'),'frappe.model.document':document,'frappe.utils':utils})
+        self.frappe = FakeFrappe()
+        self.frappe.whitelist = lambda: lambda function: function
+        self.frappe.session = Row(user='engineer@example.com')
+        document = types.ModuleType('frappe.model.document')
+        document.Document = Doc
+        utils = types.ModuleType('frappe.utils')
+        utils.nowdate = lambda: '2026-12-10'
+        utils.add_days = lambda date, days: '2026-12-17'
+        utils.now_datetime = lambda: '2026-12-10 12:00:00'
+        self.frappe.utils = utils
+        self.frappe.defaults = Row(get_user_default=lambda key: 'Company')
+        self.modules = patch.dict(sys.modules, {'frappe': self.frappe, 'frappe.model': types.ModuleType('frappe.model'),
+                                                'frappe.model.document': document, 'frappe.utils': utils})
         self.modules.start()
-        self.loaded={}
-        for name in ['amp.amp.boq','amp.amp.transactions',
+        self.loaded = {}
+        for name in ['amp.amp.boq', 'amp.amp.transactions',
                      'amp.amp.doctype.drawing_boq_item.drawing_boq_item',
+                     'amp.amp.doctype.drawing_bom_item.drawing_bom_item',
                      'amp.amp.doctype.project_drawing.project_drawing',
-                     'amp.amp.doctype.drawing_revision.drawing_revision',
                      'amp.amp.doctype.daily_progress_item.daily_progress_item',
                      'amp.amp.doctype.daily_progress_report.daily_progress_report',
-                     'amp.amp.api.procurement','amp.amp.api.progress','amp.amp.api.stock_entry']:
-            self.loaded[name]=importlib.reload(importlib.import_module(name))
+                     'amp.amp.api.procurement', 'amp.amp.api.progress', 'amp.amp.api.stock_entry',
+                     'amp.amp.api.revision_delta']:
+            self.loaded[name] = importlib.reload(importlib.import_module(name))
+        self.drawing_module = self.loaded['amp.amp.doctype.project_drawing.project_drawing']
+        self.dpr_module = self.loaded['amp.amp.doctype.daily_progress_report.daily_progress_report']
+        self.item_cls = self.loaded['amp.amp.doctype.daily_progress_item.daily_progress_item'].DailyProgressItem
 
     def tearDown(self):
         self.modules.stop()
 
-    def test_dpr_uses_server_quantities_and_distinguishes_repeated_items(self):
-        module=self.loaded['amp.amp.doctype.daily_progress_report.daily_progress_report']
-        item_cls=self.loaded['amp.amp.doctype.daily_progress_item.daily_progress_item'].DailyProgressItem
-        drawing=Doc(name='D1',project='P1',main_area='A1',sub_area=None,status='Good For Construction (GFC)',boq_items=[
-            Doc(boq_line_id='L1',item_code='STEEL',uom='Kg',estimated_qty=100),
-            Doc(boq_line_id='L2',item_code='STEEL',uom='Kg',estimated_qty=200)])
-        rows=[item_cls(drawing='D1',boq_item='STEEL',boq_line_id=key,uom='Kg',today_executed_qty=5,drawing_budget_qty=9999,previously_executed_qty=9999) for key in ['L1','L2']]
-        dpr=module.DailyProgressReport(project='P1',main_area='A1',progress_items=rows,material_consumptions=[],auto_create_stock_entry=0)
-        with patch.object(module,'validate_location'),patch.object(module,'lock_drawing'),patch.object(module,'drawing_totals',return_value={'L1':20,'L2':30}),patch.object(module,'drawing_stage_totals',return_value={}),patch.object(self.frappe,'get_doc',return_value=drawing):
+    # ------------------------------------------------------------------ naming
+    def test_drawing_is_named_by_number_and_sheet(self):
+        name = self.drawing_module.drawing_name
+        self.assertEqual(name('2609-704', '24'), '2609-704-sh24')
+        self.assertEqual(name(' 2609-704 ', 'sh24'), '2609-704-sh24')
+        self.assertEqual(name('2609-704', 'Sheet 24'), '2609-704-sh24')
+        self.assertEqual(name('2609-704', ''), '2609-704')
+
+    # ------------------------------------------------------------------ revisions
+    def drawing(self, **values):
+        defaults = dict(name='2609-704-sh24', project='P1', main_area='A1', sub_area=None, status='Draft',
+                        current_revision=None, drawing_file='/files/sheet24.pdf', revisions=[],
+                        boq_items=[boq(approved_qty=0)], bom_items=[bom(approved_qty=0)])
+        return self.drawing_module.ProjectDrawing(**(defaults | values))
+
+    def test_issue_revision_approves_working_quantities_and_records_history(self):
+        drawing = self.drawing()
+        drawing.save = Mock()
+        drawing.issue_revision('0', '2026-12-08', 'RELEASED FOR CONSTRUCTION', designed_by='SOUMYA', approved_by='D.TOMAR')
+        self.assertEqual((drawing.boq_items[0].approved_qty, drawing.bom_items[0].approved_qty), (12.5, 610))
+        self.assertEqual((drawing.status, drawing.current_revision, drawing.approved_by), (GFC, '0', 'D.TOMAR'))
+        log = drawing.revisions[0]
+        self.assertEqual((log.revision_no, log.drawing_file, log.issued_by), ('0', '/files/sheet24.pdf', 'engineer@example.com'))
+        snapshot = json.loads(log.snapshot)
+        self.assertEqual(snapshot['boq_items'][0]['qty'], 12.5)
+        self.assertEqual(snapshot['bom_items'][0]['qty'], 610)
+        self.assertTrue(drawing.flags.issuing_revision)
+        drawing.save.assert_called_once()
+
+    def test_issue_revision_rejects_duplicate_number_and_locked_drawing(self):
+        drawing = self.drawing(revisions=[Doc(revision_no='0')])
+        with self.assertRaisesRegex(ValueError, 'already been issued'):
+            drawing.issue_revision('0', '2026-12-08')
+        with self.assertRaisesRegex(ValueError, 'Start a revision'):
+            self.drawing(status=GFC).issue_revision('1', '2026-12-09')
+
+    def test_gfc_drawing_is_locked_and_approved_quantities_cannot_be_edited(self):
+        before = self.drawing(status=GFC, boq_items=[boq(qty=10, approved_qty=10)])
+        drawing = self.drawing(status=GFC, boq_items=[boq(qty=20, approved_qty=999)], _before=before)
+        drawing.protect_approved_quantities(before)
+        self.assertEqual(drawing.boq_items[0].approved_qty, 10)
+        with self.assertRaisesRegex(ValueError, 'Start Revision'):
+            drawing.validate_design_lock(before)
+
+    def test_under_revision_edits_working_qty_but_keeps_approved_qty(self):
+        before = self.drawing(status='Under Revision', boq_items=[boq(qty=10, approved_qty=10)])
+        drawing = self.drawing(status='Under Revision', boq_items=[boq(qty=15, approved_qty=10), boq('L2', approved_qty=5)])
+        drawing.protect_approved_quantities(before)
+        drawing.validate_design_lock(before)
+        self.assertEqual([r.approved_qty for r in drawing.boq_items], [10, 0])
+
+    def test_status_cannot_jump_to_gfc_without_issuing(self):
+        with self.assertRaisesRegex(ValueError, 'Issue Revision'):
+            self.drawing(status=GFC).validate_status(self.drawing(status='Draft'))
+        self.drawing(status='Under Revision').validate_status(self.drawing(status=GFC))
+
+    def test_revision_history_cannot_be_edited(self):
+        before = self.drawing(revisions=[Doc(revision_no='0', alteration='RELEASED FOR CONSTRUCTION')])
+        drawing = self.drawing(revisions=[Doc(revision_no='0', alteration='edited')])
+        with self.assertRaisesRegex(ValueError, 'cannot be edited'):
+            drawing.validate_revision_history(before)
+
+    def test_existing_line_keeps_its_identity(self):
+        before = self.drawing(boq_items=[boq()])
+        drawing = self.drawing(boq_items=[boq(item_code='PCC-M15')])
+        with self.assertRaisesRegex(ValueError, 'must keep its item'):
+            drawing.validate_line_identity(before)
+
+    def test_line_with_transactions_cannot_be_deleted(self):
+        before = self.drawing(bom_items=[bom()])
+        drawing = self.drawing(bom_items=[])
+        with patch.object(self.drawing_module, 'line_has_transactions', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'Working Qty to 0'):
+                drawing.validate_removed_lines(before)
+
+    def test_discard_revision_restores_last_issued_snapshot(self):
+        issued = {'boq_items': [dict(boq_line_id='L1', item_code='RCC-M30', uom='Cum', discipline='Civil', qty=10,
+                                     progress_weight=1, fabrication_progress_weight=0, erection_progress_weight=0)],
+                  'bom_items': []}
+        drawing = self.drawing(status='Under Revision', revisions=[Doc(revision_no='0', snapshot=json.dumps(issued))],
+                               boq_items=[boq(qty=15, approved_qty=10), boq('L2', qty=3, approved_qty=0)], bom_items=[])
+        drawing.save = Mock()
+        drawing.discard_revision()
+        self.assertEqual([(r.boq_line_id, r.qty, r.approved_qty) for r in drawing.boq_items], [('L1', 10, 10)])
+        self.assertEqual(drawing.status, GFC)
+        self.assertTrue(drawing.flags.restoring_revision)
+
+    def test_compare_revisions_reports_changes_per_table(self):
+        module = self.loaded['amp.amp.api.revision_delta']
+        rev0 = {'boq_items': [dict(boq_line_id='L1', item_code='RCC-M30', uom='Cum', qty=10)],
+                'bom_items': [dict(bom_line_id='M1', item_code='TMT-16', uom='Kg', qty=610)]}
+        drawing = self.drawing(status='Under Revision', revisions=[Doc(revision_no='0', snapshot=json.dumps(rev0))],
+                               boq_items=[boq(qty=12.5, approved_qty=10)], bom_items=[bom('M2', item_code='TMT-10', qty=100)])
+        with patch.object(self.frappe, 'get_doc', return_value=drawing):
+            result = module.compare_revisions('2609-704-sh24', '0')
+        changes = {(r['table'], r['item_code']): (r['status'], r['variance']) for r in result['items']}
+        self.assertEqual(changes, {('BOQ', 'RCC-M30'): ('Increased', 2.5), ('BOM', 'TMT-16'): ('Removed', -610),
+                                   ('BOM', 'TMT-10'): ('Added', 100)})
+
+    # ------------------------------------------------------------------ line quantities
+    def test_bom_budget_includes_wastage_and_boq_balance_uses_approved_qty(self):
+        bom_cls = self.loaded['amp.amp.doctype.drawing_bom_item.drawing_bom_item'].DrawingBOMItem
+        row = bom_cls(approved_qty=100, wastage_percent=10, requested_qty=30, draft_requested_qty=20)
+        row.calculate_quantities()
+        self.assertEqual((row.total_budget_qty, row.balance_to_order), (110, 60))
+        boq_cls = self.loaded['amp.amp.doctype.drawing_boq_item.drawing_boq_item'].DrawingBOQItem
+        row = boq_cls(qty=150, approved_qty=100, executed_qty=40, discipline='Civil')
+        row.calculate_quantities()
+        self.assertEqual(row.balance_to_execute, 60)
+
+    # ------------------------------------------------------------------ DPR
+    def validate_dpr(self, drawing, rows, totals, materials=()):
+        dpr = self.dpr_module.DailyProgressReport(project='P1', main_area='A1', progress_items=rows,
+                                                 material_consumptions=list(materials), auto_create_stock_entry=0)
+        with patch.object(self.dpr_module, 'validate_location'), patch.object(self.dpr_module, 'lock_drawing'), \
+                patch.object(self.dpr_module, 'execution_totals', return_value=totals), \
+                patch.object(self.frappe, 'get_doc', return_value=drawing):
             dpr.validate()
-        self.assertEqual((rows[0].drawing_budget_qty,rows[0].previously_executed_qty,rows[0].cumulative_executed_qty),(100,20,25))
-        self.assertEqual(rows[1].cumulative_executed_qty,35)
-        self.assertEqual(dpr.material_consumptions,[])
+        return dpr
+
+    def test_dpr_uses_server_quantities_and_distinguishes_repeated_items(self):
+        drawing = Doc(name='D1', project='P1', main_area='A1', status=GFC, current_revision='0',
+                      boq_items=[boq('L1', item_code='ERECT', uom='Kg', approved_qty=100), boq('L2', item_code='ERECT', uom='Kg', approved_qty=200)])
+        rows = [self.item_cls(drawing='D1', boq_item='ERECT', boq_line_id=key, uom='Kg', today_executed_qty=5,
+                              drawing_budget_qty=9999, previously_executed_qty=9999) for key in ['L1', 'L2']]
+        self.validate_dpr(drawing, rows, {'L1': {'executed': 20}, 'L2': {'executed': 30}})
+        self.assertEqual((rows[0].drawing_budget_qty, rows[0].previously_executed_qty, rows[0].cumulative_executed_qty), (100, 20, 25))
+        self.assertEqual((rows[1].cumulative_executed_qty, rows[1].revision_no), (35, '0'))
 
     def test_structural_dpr_tracks_fabrication_and_erection_separately(self):
-        module=self.loaded['amp.amp.doctype.daily_progress_report.daily_progress_report']
-        item_cls=self.loaded['amp.amp.doctype.daily_progress_item.daily_progress_item'].DailyProgressItem
-        line=Doc(boq_line_id='L1',item_code='STEEL',uom='Kg',estimated_qty=100,discipline='Structural',
-            fabrication_progress_weight=40,erection_progress_weight=60)
-        drawing=Doc(name='D1',project='P1',main_area='A1',sub_area=None,status='Good For Construction (GFC)',boq_items=[line])
-        row=item_cls(drawing='D1',boq_item='STEEL',boq_line_id='L1',uom='Kg',today_executed_qty=0,
-            today_fabricated_qty=10,today_erected_qty=5)
-        dpr=module.DailyProgressReport(project='P1',main_area='A1',progress_items=[row],material_consumptions=[],auto_create_stock_entry=0)
-        with patch.object(module,'validate_location'),patch.object(module,'lock_drawing'),patch.object(module,'drawing_totals',return_value={'L1':14}),patch.object(module,'drawing_stage_totals',return_value={'L1':{'fabricated':20,'erected':10}}),patch.object(self.frappe,'get_doc',return_value=drawing):
-            dpr.validate()
-        self.assertEqual((row.previously_fabricated_qty,row.cumulative_fabricated_qty),(20,30))
-        self.assertEqual((row.previously_erected_qty,row.cumulative_erected_qty),(10,15))
-        self.assertEqual(row.today_executed_qty,7)
-        self.assertEqual(row.is_structural_stage_progress,1)
+        line = boq(item_code='STEEL-WORK', uom='Kg', approved_qty=100, discipline='Structural',
+                   fabrication_progress_weight=40, erection_progress_weight=60)
+        drawing = Doc(name='D1', project='P1', main_area='A1', status='Under Revision', boq_items=[line])
+        row = self.item_cls(drawing='D1', boq_line_id='L1', boq_item='STEEL-WORK', uom='Kg', today_executed_qty=99,
+                            today_fabricated_qty=10, today_erected_qty=5)
+        self.validate_dpr(drawing, [row], {'L1': {'fabricated': 20, 'erected': 10}})
+        self.assertEqual((row.previously_fabricated_qty, row.cumulative_fabricated_qty), (20, 30))
+        self.assertEqual((row.previously_erected_qty, row.cumulative_erected_qty), (10, 15))
+        # 20%×40 + 10%×60 = 14 before; 30%×40 + 15%×60 = 21 after. The typed 99 is ignored.
+        self.assertEqual((row.previously_executed_qty, row.today_executed_qty), (14, 7))
 
     def test_structural_dpr_rejects_erection_ahead_of_fabrication(self):
-        module=self.loaded['amp.amp.doctype.daily_progress_report.daily_progress_report']
-        item_cls=self.loaded['amp.amp.doctype.daily_progress_item.daily_progress_item'].DailyProgressItem
-        line=Doc(boq_line_id='L1',item_code='STEEL',uom='Kg',estimated_qty=100,discipline='Structural',fabrication_progress_weight=50,erection_progress_weight=50)
-        drawing=Doc(name='D1',project='P1',main_area='A1',sub_area=None,status='Good For Construction (GFC)',boq_items=[line])
-        row=item_cls(drawing='D1',boq_item='STEEL',boq_line_id='L1',uom='Kg',today_fabricated_qty=0,today_erected_qty=1)
-        dpr=module.DailyProgressReport(project='P1',main_area='A1',progress_items=[row],material_consumptions=[],auto_create_stock_entry=0)
-        with patch.object(module,'validate_location'),patch.object(module,'lock_drawing'),patch.object(module,'drawing_totals',return_value={'L1':0}),patch.object(module,'drawing_stage_totals',return_value={}),patch.object(self.frappe,'get_doc',return_value=drawing):
-            with self.assertRaisesRegex(ValueError,'Erected quantity'):
-                dpr.validate()
+        line = boq(approved_qty=100, discipline='Structural', fabrication_progress_weight=50, erection_progress_weight=50)
+        drawing = Doc(name='D1', project='P1', main_area='A1', status=GFC, boq_items=[line])
+        row = self.item_cls(drawing='D1', boq_line_id='L1', boq_item='RCC-M30', uom='Cum', today_erected_qty=1)
+        with self.assertRaisesRegex(ValueError, 'Erected quantity'):
+            self.validate_dpr(drawing, [row], {})
+
+    def test_dpr_needs_approved_line_and_working_drawing(self):
+        drawing = Doc(name='D1', project='P1', main_area='A1', status=GFC, boq_items=[boq(approved_qty=0)])
+        row = self.item_cls(drawing='D1', boq_line_id='L1', boq_item='RCC-M30', uom='Cum', today_executed_qty=1)
+        with self.assertRaisesRegex(ValueError, 'no approved quantity'):
+            self.validate_dpr(drawing, [row], {})
+        drawing = Doc(name='D1', project='P1', main_area='A1', status='Draft', boq_items=[boq()])
+        with self.assertRaisesRegex(ValueError, 'GFC'):
+            self.validate_dpr(drawing, [row], {})
 
     def test_dpr_rejects_cross_project_drawing(self):
-        module=self.loaded['amp.amp.doctype.daily_progress_report.daily_progress_report']
-        dpr=module.DailyProgressReport(project='P1',main_area='A1',progress_items=[Doc(drawing='D2')])
-        drawing=Doc(project='P2',main_area='A1')
-        with patch.object(module,'validate_location'),patch.object(module,'lock_drawing'),patch.object(self.frappe,'get_doc',return_value=drawing):
-            with self.assertRaisesRegex(ValueError,'DPR drawing must belong'):
-                dpr.validate()
+        drawing = Doc(name='D2', project='P2', main_area='A1', status=GFC)
+        with self.assertRaisesRegex(ValueError, 'must belong'):
+            self.validate_dpr(drawing, [Doc(drawing='D2')], {})
 
-    def test_ambiguous_item_without_line_reference_is_rejected(self):
-        module=self.loaded['amp.amp.boq']
-        drawing=Doc(name='D1',boq_items=[Doc(boq_line_id='A',item_code='STEEL',uom='Kg'),Doc(boq_line_id='B',item_code='STEEL',uom='Kg')])
-        with self.assertRaisesRegex(ValueError,'unambiguous'):
-            module.resolve_line(drawing,item_code='STEEL',uom='Kg')
-        self.assertEqual(module.resolve_line(drawing,'B','STEEL').boq_line_id,'B')
-
-    def test_budget_guard_includes_other_draft_requests(self):
-        module=self.loaded['amp.amp.transactions']
-        drawing=Doc(name='D1',boq_items=[Doc(boq_line_id='L1',item_code='STEEL',uom='Kg',total_budget_qty=100)])
-        doc=Doc(name='NEW',items=[Doc(custom_amp_drawing='D1',custom_amp_boq_line_id='L1',item_code='STEEL',uom='Kg',qty=25)])
-        with patch.object(module,'lock_drawing'),patch.object(module,'stock_factor',return_value=1),patch.object(module,'material_totals',return_value={'L1':{'requested_qty':60,'draft_requested_qty':20}}),patch.object(self.frappe,'get_doc',return_value=drawing):
-            with self.assertRaisesRegex(ValueError,'exceeds'):
-                module.validate_request_budget(doc)
-            doc.items[0].qty=20
-            module.validate_request_budget(doc)
-
-    def test_procurement_rejects_unapproved_drawing(self):
-        module=self.loaded['amp.amp.api.procurement']
-        with patch.object(module,'lock_drawing'),patch.object(self.frappe,'get_doc',return_value=Doc(status='Draft')):
-            with self.assertRaisesRegex(ValueError,'GFC'):
-                module.create_material_request_from_drawing('D1')
-
-    def test_revision_endpoint_uses_shared_drawing_procurement(self):
-        module=self.loaded['amp.amp.api.procurement']
-        revision=Doc(drawing='D1',revision_status='Approved - GFC',reload=Mock())
-        with patch.object(module,'lock_drawing'),patch.object(self.frappe,'get_doc',return_value=revision),patch.object(module,'create_material_request_from_drawing',return_value='MR1') as create:
-            self.assertEqual(module.create_material_request_from_revision('REV1'),'MR1')
-            create.assert_called_once_with('D1')
-
-    def test_revision_sync_does_not_copy_operational_counters(self):
-        module=self.loaded['amp.amp.doctype.drawing_revision.drawing_revision']
-        revision=module.DrawingRevision(drawing='D1',name='REV2',revision_no='REV 2',revision_status='Approved - GFC',
-            items=[Doc(boq_line_id='L1',item_code='STEEL',uom='Kg',discipline='Civil',estimated_qty=150,wastage_percent=0,progress_weight=1,executed_qty=0,requested_qty=0)])
-        parent=Doc(name='D1',boq_items=[Doc(boq_line_id='L1',item_code='STEEL',uom='Kg',estimated_qty=100,executed_qty=50)],save=Mock())
-        with patch.object(self.frappe,'get_doc',return_value=parent),patch.object(self.frappe,'get_all',return_value=[]),patch.object(module,'refresh_drawing') as refresh:
-            revision.on_update()
-            self.assertEqual(parent.boq_items[0].estimated_qty,150)
-            self.assertNotIn('executed_qty',parent.boq_items[0].__dict__)
-            refresh.assert_called_once_with('D1')
+    def test_dpr_materials_link_bom_lines_independent_of_work(self):
+        drawing = Doc(name='D1', project='P1', main_area='A1', status=GFC, current_revision='0',
+                      boq_items=[boq()], bom_items=[bom()])
+        work = self.item_cls(drawing='D1', boq_line_id='L1', boq_item='RCC-M30', uom='Cum', today_executed_qty=2)
+        used = Doc(drawing='D1', item_code='TMT-16', uom='Kg', qty_consumed=40)
+        extra = Doc(drawing='D1', item_code='BINDING-WIRE', uom='Kg', qty_consumed=2)
+        self.validate_dpr(drawing, [work], {}, [used, extra])
+        self.assertEqual((used.bom_line_id, used.revision_no), ('M1', '0'))
+        self.assertIsNone(extra.bom_line_id)  # not in the BOM: allocated to the drawing only
 
     def test_cancel_stock_then_rebuild_drawing_once(self):
-        module=self.loaded['amp.amp.doctype.daily_progress_report.daily_progress_report']
-        events=[]
-        entry=Doc(docstatus=1,cancel=lambda:events.append('cancel-stock'))
-        dpr=module.DailyProgressReport(docstatus=2,stock_entry='SE1',progress_items=[Doc(drawing='D1'),Doc(drawing='D1')])
-        with patch.object(self.frappe,'get_doc',return_value=entry),patch.object(module,'refresh_drawing',side_effect=lambda name:events.append('refresh-'+name)):
+        events = []
+        entry = Doc(docstatus=1, cancel=lambda: events.append('cancel-stock'))
+        dpr = self.dpr_module.DailyProgressReport(docstatus=2, stock_entry='SE1', progress_items=[Doc(drawing='D1'), Doc(drawing='D1')])
+        with patch.object(self.frappe, 'get_doc', return_value=entry), \
+                patch.object(self.dpr_module, 'refresh_drawing', side_effect=lambda name: events.append('refresh-' + name)):
             dpr.on_cancel()
-        self.assertEqual(events,['cancel-stock','refresh-D1'])
+        self.assertEqual(events, ['cancel-stock', 'refresh-D1'])
 
-    def test_wastage_affects_procurement_not_physical_progress(self):
-        cls=self.loaded['amp.amp.doctype.drawing_boq_item.drawing_boq_item'].DrawingBOQItem
-        row=cls(estimated_qty=100,wastage_percent=10,requested_qty=30,draft_requested_qty=20,executed_qty=40)
-        row.calculate_quantities()
-        self.assertEqual((row.total_budget_qty,row.balance_to_order,row.balance_to_execute),(110,60,60))
+    # ------------------------------------------------------------------ procurement
+    def test_ambiguous_item_without_line_reference_is_rejected(self):
+        module = self.loaded['amp.amp.boq']
+        drawing = Doc(name='D1', boq_items=[boq('A'), boq('B')])
+        with self.assertRaisesRegex(ValueError, 'unambiguous'):
+            module.boq_line(drawing, item_code='RCC-M30', uom='Cum')
+        self.assertEqual(module.boq_line(drawing, 'B', 'RCC-M30').boq_line_id, 'B')
+
+    def test_budget_guard_uses_approved_bom_and_draft_requests(self):
+        module = self.loaded['amp.amp.transactions']
+        drawing = Doc(name='D1', bom_items=[bom(approved_qty=100, qty=500)])
+        doc = Doc(name='NEW', items=[Doc(custom_amp_drawing='D1', custom_amp_bom_line_id='M1', item_code='TMT-16', uom='Kg', qty=25)])
+        with patch.object(module, 'lock_drawing'), patch.object(module, 'stock_factor', return_value=1), \
+                patch.object(module, 'material_totals', return_value={'M1': {'requested_qty': 60, 'draft_requested_qty': 20}}), \
+                patch.object(self.frappe, 'get_doc', return_value=drawing):
+            with self.assertRaisesRegex(ValueError, 'exceeds'):
+                module.validate_request_budget(doc)
+            doc.items[0].qty = 20
+            module.validate_request_budget(doc)
+
+    def test_material_request_needs_bom_line_but_stock_entry_may_use_drawing_only(self):
+        module = self.loaded['amp.amp.transactions']
+        self.frappe.tables['Project'] = [Row(name='P1', company='C1')]
+        drawing = Doc(name='D1', project='P1', status=GFC, current_revision='0', bom_items=[bom()])
+        stock = Doc(doctype='Stock Entry', company='C1', items=[Doc(idx=1, custom_amp_drawing='D1', item_code='BINDING-WIRE')])
+        with patch.object(self.frappe, 'get_doc', return_value=drawing):
+            module.validate_transaction(stock)
+            self.assertEqual((stock.items[0].custom_amp_revision_no, stock.items[0].project), ('0', 'P1'))
+            request = Doc(doctype='Material Request', company='C1', material_request_type='Purchase',
+                          items=[Doc(idx=1, custom_amp_drawing='D1', item_code='BINDING-WIRE')])
+            with self.assertRaisesRegex(ValueError, 'not an unambiguous BOM line'):
+                module.validate_transaction(request)
+
+    def test_inherited_references_need_no_drawing_permission(self):
+        module = self.loaded['amp.amp.transactions']
+        self.frappe.tables['Project'] = [Row(name='P1', company='C1')]
+        drawing = Doc(name='D1', project='P1', status=GFC, current_revision='0', bom_items=[bom()],
+                      check_permission=Mock(side_effect=PermissionError('no drawing access')))
+        order = Doc(doctype='Purchase Order', company='C1', items=[Doc(idx=1, item_code='TMT-16')])
+        source = Row(custom_amp_drawing='D1', custom_amp_revision_no='0', custom_amp_bom_line_id='M1')
+        with patch.object(module, 'upstream_reference', return_value=source), patch.object(self.frappe, 'get_doc', return_value=drawing):
+            module.validate_transaction(order)
+        self.assertEqual(order.items[0].custom_amp_bom_line_id, 'M1')
+
+    def test_procurement_rejects_unapproved_drawing_and_missing_warehouse(self):
+        module = self.loaded['amp.amp.api.procurement']
+        with patch.object(module, 'lock_drawing'), patch.object(self.frappe, 'get_doc', return_value=Doc(name='D1', status='Draft')):
+            with self.assertRaisesRegex(ValueError, 'GFC'):
+                module.create_material_request_from_drawing('D1')
+        self.frappe.tables['Project'] = [Row(name='P1')]
+        drawing = Doc(name='D1', project='P1', status=GFC, bom_items=[bom()])
+        with patch.object(module, 'lock_drawing'), patch.object(self.frappe, 'get_doc', return_value=drawing):
+            with self.assertRaisesRegex(ValueError, 'Site Warehouse'):
+                module.create_material_request_from_drawing('D1')
 
     def test_stock_conversion_uses_persisted_transaction_factor(self):
-        module=self.loaded['amp.amp.transactions']
-        self.assertEqual(module.stock_qty({'doctype':'Purchase Receipt Item','qty':2,'conversion_factor':100,'stock_qty':200}),200)
-        self.assertEqual(module.stock_qty({'doctype':'Stock Entry Detail','qty':2,'conversion_factor':100,'transfer_qty':200}),200)
+        module = self.loaded['amp.amp.transactions']
+        self.assertEqual(module.stock_qty({'doctype': 'Purchase Receipt Item', 'qty': 2, 'conversion_factor': 100, 'stock_qty': 200}), 200)
+        self.assertEqual(module.stock_qty({'doctype': 'Stock Entry Detail', 'qty': 2, 'conversion_factor': 100, 'transfer_qty': 200}), 200)

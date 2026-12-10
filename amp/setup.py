@@ -7,8 +7,8 @@ def install():
     for doctype in ("Material Request Item", "Purchase Order Item", "Purchase Receipt Item", "Stock Entry Detail"):
         fields[doctype] = [
             dict(fieldname="custom_amp_drawing", label="AMP Drawing", fieldtype="Link", options="Project Drawing", insert_after="project"),
-            dict(fieldname="custom_amp_revision", label="AMP Drawing Revision", fieldtype="Link", options="Drawing Revision", insert_after="custom_amp_drawing", read_only=1),
-            dict(fieldname="custom_amp_boq_line_id", label="AMP BOQ Line Reference", fieldtype="Data", insert_after="custom_amp_revision", read_only=1, search_index=1),
+            dict(fieldname="custom_amp_revision_no", label="AMP Drawing Revision", fieldtype="Data", insert_after="custom_amp_drawing", read_only=1),
+            dict(fieldname="custom_amp_bom_line_id", label="AMP BOM Line Reference", fieldtype="Data", insert_after="custom_amp_revision_no", read_only=1, search_index=1),
         ]
     fields["Stock Entry"] = [dict(fieldname="custom_daily_progress_report", label="Daily Progress Report", fieldtype="Link", options="Daily Progress Report", read_only=1, no_copy=1, insert_after="project", search_index=1)]
     fields["Project"] = [

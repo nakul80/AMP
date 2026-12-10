@@ -1,216 +1,208 @@
 {
-  "actions": [],
-  "creation": "2026-09-12 18:40:00.000000",
-  "doctype": "DocType",
-  "editable_grid": 1,
-  "engine": "InnoDB",
-  "field_order": [
-    "drawing",
-    "discipline",
-    "boq_item",
-    "activity_description",
-    "location_grid",
-    "column_break_1",
-    "uom",
-    "drawing_budget_qty",
-    "previously_executed_qty",
-    "today_executed_qty",
-    "column_break_2",
-    "cumulative_executed_qty",
-    "balance_qty",
-    "remarks",
-    "boq_line_id",
-    "drawing_revision",
-    "section_structural_progress",
-    "previously_fabricated_qty",
-    "today_fabricated_qty",
-    "cumulative_fabricated_qty",
-    "previously_erected_qty",
-    "today_erected_qty",
-    "cumulative_erected_qty",
-    "is_structural_stage_progress"
-  ],
-  "fields": [
-    {
-      "fieldname": "drawing",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "label": "Drawing",
-      "options": "Project Drawing",
-      "reqd": 1
-    },
-    {
-      "fieldname": "discipline",
-      "fieldtype": "Select",
-      "in_list_view": 1,
-      "label": "Discipline",
-      "options": "Civil\nStructural\nExcavation\nPiping\nDucting\nElectrical\nInstrumentation\nOther",
-      "read_only": 1
-    },
-    {
-      "fieldname": "boq_item",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "label": "BOQ Item / Material",
-      "options": "Item",
-      "reqd": 1
-    },
-    {
-      "fieldname": "activity_description",
-      "fieldtype": "Data",
-      "in_list_view": 1,
-      "label": "Activity / Description"
-    },
-    {
-      "fieldname": "location_grid",
-      "fieldtype": "Data",
-      "label": "Location / Grid Reference"
-    },
-    {
-      "fieldname": "column_break_1",
-      "fieldtype": "Column Break"
-    },
-    {
-      "fieldname": "uom",
-      "fieldtype": "Link",
-      "in_list_view": 1,
-      "label": "UOM",
-      "options": "UOM",
-      "reqd": 1
-    },
-    {
-      "default": "0",
-      "fieldname": "drawing_budget_qty",
-      "fieldtype": "Float",
-      "in_list_view": 1,
-      "label": "Total Budget Qty",
-      "precision": "3",
-      "read_only": 1
-    },
-    {
-      "default": "0",
-      "fieldname": "previously_executed_qty",
-      "fieldtype": "Float",
-      "in_list_view": 1,
-      "label": "Previously Executed",
-      "precision": "3",
-      "read_only": 1
-    },
-    {
-      "default": "0",
-      "fieldname": "today_executed_qty",
-      "fieldtype": "Float",
-      "in_list_view": 1,
-      "label": "Today Executed Qty",
-      "precision": "3"
-    },
-    {
-      "fieldname": "column_break_2",
-      "fieldtype": "Column Break"
-    },
-    {
-      "default": "0",
-      "fieldname": "cumulative_executed_qty",
-      "fieldtype": "Float",
-      "in_list_view": 1,
-      "label": "Cumulative Executed",
-      "precision": "3",
-      "read_only": 1
-    },
-    {
-      "default": "0",
-      "fieldname": "balance_qty",
-      "fieldtype": "Float",
-      "label": "Balance Qty",
-      "precision": "3",
-      "read_only": 1
-    },
-    {
-      "fieldname": "remarks",
-      "fieldtype": "Small Text",
-      "label": "Remarks"
-    },
-    {
-      "fieldname": "boq_line_id",
-      "label": "BOQ Line Reference",
-      "fieldtype": "Data",
-      "read_only": 1
-    },
-    {
-      "fieldname": "drawing_revision",
-      "label": "Drawing Revision",
-      "fieldtype": "Link",
-      "options": "Drawing Revision",
-      "read_only": 1
-    },
-    {
-      "fieldname": "section_structural_progress",
-      "fieldtype": "Section Break",
-      "label": "Structural Fabrication & Erection",
-      "depends_on": "eval:doc.boq_line_id"
-    },
-    {
-      "fieldname": "previously_fabricated_qty",
-      "fieldtype": "Float",
-      "label": "Previously Fabricated",
-      "read_only": 1,
-      "default": "0"
-    },
-    {
-      "fieldname": "today_fabricated_qty",
-      "fieldtype": "Float",
-      "label": "Today Fabricated Qty",
-      "default": "0",
-      "precision": "3"
-    },
-    {
-      "fieldname": "cumulative_fabricated_qty",
-      "fieldtype": "Float",
-      "label": "Cumulative Fabricated",
-      "read_only": 1,
-      "default": "0"
-    },
-    {
-      "fieldname": "previously_erected_qty",
-      "fieldtype": "Float",
-      "label": "Previously Erected",
-      "read_only": 1,
-      "default": "0"
-    },
-    {
-      "fieldname": "today_erected_qty",
-      "fieldtype": "Float",
-      "label": "Today Erected Qty",
-      "default": "0",
-      "precision": "3"
-    },
-    {
-      "fieldname": "cumulative_erected_qty",
-      "fieldtype": "Float",
-      "label": "Cumulative Erected",
-      "read_only": 1,
-      "default": "0"
-    },
-    {
-      "fieldname": "is_structural_stage_progress",
-      "fieldtype": "Check",
-      "label": "Structural Stage Progress",
-      "read_only": 1,
-      "hidden": 1,
-      "default": "0"
-    }
-  ],
-  "istable": 1,
-  "links": [],
-  "modified": "2026-09-12 18:40:00.000000",
-  "modified_by": "Administrator",
-  "module": "AMP",
-  "name": "Daily Progress Item",
-  "owner": "Administrator",
-  "permissions": [],
-  "quick_entry": 1,
-  "sort_field": "creation",
-  "sort_order": "DESC",
-  "states": [],
-  "track_changes": 1
+ "actions": [],
+ "creation": "2026-09-12 18:40:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "drawing",
+  "discipline",
+  "boq_item",
+  "activity_description",
+  "location_grid",
+  "column_break_1",
+  "uom",
+  "drawing_budget_qty",
+  "previously_executed_qty",
+  "today_executed_qty",
+  "column_break_2",
+  "cumulative_executed_qty",
+  "balance_qty",
+  "remarks",
+  "boq_line_id",
+  "revision_no",
+  "section_structural_progress",
+  "previously_fabricated_qty",
+  "today_fabricated_qty",
+  "cumulative_fabricated_qty",
+  "previously_erected_qty",
+  "today_erected_qty",
+  "cumulative_erected_qty"
+ ],
+ "fields": [
+  {
+   "fieldname": "drawing",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Drawing",
+   "options": "Project Drawing",
+   "reqd": 1
+  },
+  {
+   "fieldname": "discipline",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Discipline",
+   "options": "Civil\nStructural\nExcavation\nPiping\nDucting\nRailings & Secondary Structural\nElectrical\nInstrumentation\nOther",
+   "read_only": 1
+  },
+  {
+   "fieldname": "boq_item",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Work Item",
+   "options": "Item",
+   "reqd": 1
+  },
+  {
+   "fieldname": "activity_description",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Activity / Description"
+  },
+  {
+   "fieldname": "location_grid",
+   "fieldtype": "Data",
+   "label": "Location / Grid Reference"
+  },
+  {
+   "fieldname": "column_break_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "uom",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "UOM",
+   "options": "UOM",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "drawing_budget_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Approved Qty",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "previously_executed_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Previously Executed",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "today_executed_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Today Executed Qty",
+   "precision": "3",
+   "description": "For Structural lines this is calculated from fabricated and erected quantities.",
+   "read_only_depends_on": "eval:doc.discipline=='Structural'"
+  },
+  {
+   "fieldname": "column_break_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "cumulative_executed_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Cumulative Executed",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "balance_qty",
+   "fieldtype": "Float",
+   "label": "Balance Qty",
+   "precision": "3",
+   "read_only": 1
+  },
+  {
+   "fieldname": "remarks",
+   "fieldtype": "Small Text",
+   "label": "Remarks"
+  },
+  {
+   "fieldname": "boq_line_id",
+   "label": "BOQ Line Reference",
+   "fieldtype": "Data",
+   "read_only": 1
+  },
+  {
+   "fieldname": "revision_no",
+   "fieldtype": "Data",
+   "label": "Drawing Revision",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_structural_progress",
+   "fieldtype": "Section Break",
+   "label": "Structural Fabrication & Erection",
+   "depends_on": "eval:doc.discipline=='Structural'"
+  },
+  {
+   "fieldname": "previously_fabricated_qty",
+   "fieldtype": "Float",
+   "label": "Previously Fabricated",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "today_fabricated_qty",
+   "fieldtype": "Float",
+   "label": "Today Fabricated Qty",
+   "default": "0",
+   "precision": "3"
+  },
+  {
+   "fieldname": "cumulative_fabricated_qty",
+   "fieldtype": "Float",
+   "label": "Cumulative Fabricated",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "previously_erected_qty",
+   "fieldtype": "Float",
+   "label": "Previously Erected",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "today_erected_qty",
+   "fieldtype": "Float",
+   "label": "Today Erected Qty",
+   "default": "0",
+   "precision": "3"
+  },
+  {
+   "fieldname": "cumulative_erected_qty",
+   "fieldtype": "Float",
+   "label": "Cumulative Erected",
+   "read_only": 1,
+   "default": "0"
+  }
+ ],
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-10 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "AMP",
+ "name": "Daily Progress Item",
+ "owner": "Administrator",
+ "permissions": [],
+ "quick_entry": 1,
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
 }

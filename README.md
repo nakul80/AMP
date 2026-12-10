@@ -4,17 +4,20 @@ A Frappe / ERPNext construction and engineering app for drawing BOQs, procuremen
 
 ## Features
 
-- Drawing register, attachments, disciplines, GFC revisions and revision quantity comparisons.
-- Stable BOQ-line references across revisions, including repeated item codes.
-- Material budget = estimated quantity × (1 + wastage %). Draft and submitted Material Requests share one drawing budget, enforced server-side.
-- Procurement references carried from Material Request rows to Purchase Order and Purchase Receipt rows; transaction events rebuild drawing counters.
-- Daily Progress Reports with contractor, weather, photographs, actual work quantities and explicit material usage. Optional stock issue or transfer to WIP uses normal ERPNext stock permissions.
-- Structural activities record fabrication and erection separately. Their configurable stage weights (50% / 50% by default) produce one combined physical completion without adding the same steelwork twice.
-- Keyboard-friendly Site Progress Quick Entry with a direct link to the submitted DPR. DPR list shortcuts clear stale filters or show submitted records.
-- **Project Progress Summary:** all projects or a selected project, optional Main Area/Sub Area/Drawing, date filters, weighted physical completion and DPR drill-down.
-- **Project Material Status:** draft requests, submitted requests, orders, net receipts, WIP transfers, stock issues and separately reported material usage, with source-document links.
+- **Drawing register** named by drawing number and sheet (`2609-704` sheet 24 → `2609-704-sh24`), with the title block fields: title, consultant, sheet size, scale, concrete/steel grade, notes, signatories and referenced drawings.
+- **BOQ and BOM kept separate.** A drawing can have either or both:
+  - **BOQ – work to be done** (non-stock service items): measured by Daily Progress Reports and used for physical progress.
+  - **BOM – materials** (purchasable items): budget = approved quantity × (1 + wastage %), procured through Material Requests, Purchase Orders and Receipts, and issued through Stock Entries.
+- **Revisions inside the drawing.** Every line has a *Working Qty* and an *Approved Qty*. **Issue Revision** approves the working quantities, records the revision (number, date, alteration, signatories, PDF and a quantity snapshot) and releases the drawing as GFC. **Start Revision** reopens it; site work and procurement continue against the approved quantities until the next revision is issued. Links never break because revisions are not separate records.
+- Revision comparison between any two issued revisions, or against the working copy.
+- Stable line references (`boq_line_id`, `bom_line_id`) carried from Material Request rows to Purchase Order, Purchase Receipt and Stock Entry rows; transaction events rebuild drawing counters. Draft and submitted Material Requests share one BOM budget, enforced server-side.
+- Daily Progress Reports with contractor, weather and photographs. Work done is recorded against BOQ lines; materials used are recorded separately against BOM lines (or any item), with optional stock issue or transfer to WIP.
+- Structural BOQ lines record fabrication and erection separately; configurable stage weights (50% / 50% by default) produce one combined physical completion.
+- **Site Progress Quick Entry:** keyboard-friendly work grid (BOQ) plus an optional materials grid (BOM); the stock warehouse defaults from the Project.
+- **Project Progress Summary:** weighted physical completion against approved BOQ quantities, with DPR drill-down.
+- **Project Material Status:** draft requests, requests, orders, net receipts, WIP transfers, stock issues and DPR-reported usage against the approved BOM budget.
 
-Physical completion excludes procurement wastage and uses configurable activity weights (default: equal weight per BOQ activity), rather than adding incompatible units. Reports use the current approved BOQ and submitted transactions. Unallocated legacy records are identified instead of being guessed into drawings. The material report is a quantity-status report; it does not implement activity-to-material BOM consumption norms or cost forecasting.
+The material report is a quantity-status report; it does not yet link materials to activities through consumption norms.
 
 ## Installation
 
@@ -33,7 +36,7 @@ bench build --app amp
 2. In the private Bench Group, open **Apps → Add App → Add from GitHub** and select the AMP repository. Ensure the Frappe Cloud GitHub App has access to that repository.
 3. Select **Update Available**, choose the target site, then use **Deploy and Update**. Frappe Cloud fetches the repository and runs the migration as part of this deploy.
 4. When the deploy succeeds, open the site's **Apps** tab and select **Install App → AMP** if this is the first AMP installation. For an existing AMP installation, do not reinstall it.
-5. Hard-refresh the Desk browser tab, then open **AMP → Project Progress Summary** and verify the new fabrication and erection columns.
+5. Hard-refresh the Desk browser tab, then open a Project Drawing and check the BOQ, BOM and Revision History sections.
 
 Use a staging site first when existing DPRs, drawing revisions, stock entries, or procurement records are present. Do not run `bench` commands on a Frappe Cloud production site; use the Bench Group and Site dashboard instead.
 

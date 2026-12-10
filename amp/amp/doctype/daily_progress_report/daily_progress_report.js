@@ -34,6 +34,21 @@ frappe.ui.form.on('Daily Progress Report', {
 				}
 			};
 		});
+
+		const drawing_query = () => ({filters: {project: frm.doc.project || '', main_area: frm.doc.main_area || '',
+			status: ['in', ['Good For Construction (GFC)', 'Under Revision']]}});
+		frm.set_query('drawing', 'progress_items', drawing_query);
+		frm.set_query('drawing', 'material_consumptions', drawing_query);
+	},
+
+	project: function(frm) {
+		// Stock posting defaults to the Project's site and WIP warehouses.
+		if (!frm.doc.project) return;
+		frappe.db.get_value('Project', frm.doc.project, ['custom_amp_site_warehouse', 'custom_amp_wip_warehouse']).then(r => {
+			const values = r.message || {};
+			if (values.custom_amp_site_warehouse && !frm.doc.source_warehouse) frm.set_value('source_warehouse', values.custom_amp_site_warehouse);
+			if (values.custom_amp_wip_warehouse && !frm.doc.target_warehouse) frm.set_value('target_warehouse', values.custom_amp_wip_warehouse);
+		});
 	},
 
 	refresh: function(frm) {
@@ -52,6 +67,31 @@ frappe.ui.form.on('Daily Progress Report', {
 		}
 
 		if (frm.doc.docstatus === 0) {
+			frm.add_custom_button(__('Fetch Drawing Materials (BOM)'), function() {
+				if (!frm.doc.project || !frm.doc.main_area) {
+					frappe.msgprint(__('Please select Project and Main Area first.'));
+					return;
+				}
+				const drawings = [...new Set((frm.doc.progress_items || []).map(r => r.drawing).filter(Boolean))];
+				frappe.call({
+					method: 'amp.amp.api.progress.get_drawing_materials',
+					args: {project: frm.doc.project, main_area: frm.doc.main_area, sub_area: frm.doc.sub_area},
+					callback: function(r) {
+						const materials = (r.message || []).filter(m => !drawings.length || drawings.includes(m.drawing));
+						const existing = new Set((frm.doc.material_consumptions || []).map(m => m.bom_line_id));
+						let added = 0;
+						materials.filter(m => !existing.has(m.bom_line_id)).forEach(m => {
+							const row = frm.add_child('material_consumptions');
+							Object.assign(row, {item_code: m.item_code, item_name: m.item_name, uom: m.uom,
+								drawing: m.drawing, bom_line_id: m.bom_line_id, qty_consumed: 0});
+							added++;
+						});
+						frm.refresh_field('material_consumptions');
+						frappe.show_alert({message: __('Added {0} BOM materials. Enter the quantities used and remove the rest.', [added]), indicator: added ? 'green' : 'orange'});
+					}
+				});
+			});
+
 			frm.add_custom_button(__('Fetch Open Drawing Tasks'), function() {
 				if (!frm.doc.project || !frm.doc.main_area) {
 					frappe.msgprint(__('Please select Project and Main Area first.'));
@@ -76,7 +116,7 @@ frappe.ui.form.on('Daily Progress Report', {
 								row.boq_line_id = item.boq_line_id;
 								row.activity_description = item.description || item.item_name;
 								row.uom = item.uom;
-								row.drawing_budget_qty = item.total_budget_qty;
+								row.drawing_budget_qty = item.approved_qty;
 								row.previously_executed_qty = item.executed_qty;
 								row.today_executed_qty = 0;
 								row.previously_fabricated_qty = item.fabricated_qty || 0;
@@ -103,13 +143,14 @@ frappe.ui.form.on('Daily Progress Item', {
 		let row = locals[cdt][cdn];
 		if (row.drawing) {
 			frappe.db.get_doc('Project Drawing', row.drawing).then(dwg => {
-				if (dwg.boq_items && dwg.boq_items.length === 1) {
-					let b = dwg.boq_items[0];
+				const lines = (dwg.boq_items || []).filter(b => flt(b.approved_qty) > 0);
+				if (lines.length === 1) {
+					let b = lines[0];
 					frappe.model.set_value(cdt, cdn, 'boq_line_id', b.boq_line_id);
 					frappe.model.set_value(cdt, cdn, 'discipline', b.discipline || dwg.discipline || '');
 					frappe.model.set_value(cdt, cdn, 'boq_item', b.item_code);
 					frappe.model.set_value(cdt, cdn, 'uom', b.uom);
-					frappe.model.set_value(cdt, cdn, 'drawing_budget_qty', b.estimated_qty);
+					frappe.model.set_value(cdt, cdn, 'drawing_budget_qty', b.approved_qty);
 					frappe.model.set_value(cdt, cdn, 'previously_executed_qty', b.executed_qty);
 					frappe.model.set_value(cdt, cdn, 'previously_fabricated_qty', b.fabricated_qty || 0);
 					frappe.model.set_value(cdt, cdn, 'previously_erected_qty', b.erected_qty || 0);

@@ -19,10 +19,11 @@ class QuantityTests(unittest.TestCase):
             dict(budget_qty=0, executed_qty=20, progress_weight=0)]), 50)
         self.assertEqual(completion(10, 0), 0)
 
-    def test_legacy_matching_never_guesses_duplicate_item(self):
-        rows = [dict(item_code='STEEL', uom='Kg', discipline='Civil'), dict(item_code='STEEL', uom='Kg', discipline='Structural')]
+    def test_matching_never_guesses_duplicate_item(self):
+        rows = [dict(item_code='STEEL', uom='Kg'), dict(item_code='STEEL', uom='Kg'), dict(item_code='STEEL', uom='MT')]
         self.assertIsNone(unique_match(rows, 'STEEL', 'Kg'))
-        self.assertEqual(unique_match(rows, 'STEEL', 'Kg', 'Civil'), rows[0])
+        self.assertIsNone(unique_match(rows, 'STEEL'))
+        self.assertEqual(unique_match(rows, 'STEEL', 'MT'), rows[2])
 
     def test_reject_nonfinite_quantities(self):
         for value in ['NaN', 'Infinity', '-Infinity']:
@@ -40,3 +41,8 @@ class QuantityTests(unittest.TestCase):
             structural_progress_values(100, 50, 50, 10, 11)
         with self.assertRaisesRegex(ValueError, 'weights'):
             structural_progress_values(100, 25, 50, 10, 5)
+
+    def test_structural_overrun_uses_erected_quantity(self):
+        result = structural_progress_values(100, 50, 50, 120, 110)
+        self.assertEqual((result['percent_progress'], result['overrun_qty']), (100, 10))
+        self.assertEqual(structural_progress_values(0, 50, 50, 5, 5)['executed_qty'], 0)
